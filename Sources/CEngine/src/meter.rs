@@ -1,8 +1,9 @@
 //! Carries levels and recent samples from the audio thread to the interface, without locks.
 
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, OnceLock};
 
-use realfft::RealFftPlanner;
+use realfft::{RealFftPlanner, RealToComplex};
 
 const HISTORY: usize = 16_384;
 const WINDOW: usize = 8_192;
@@ -12,6 +13,20 @@ pub struct Meter {
     output_peaks: [AtomicU32; 2],
     history: Box<[AtomicU32]>,
     written: AtomicU64,
+    analysis: OnceLock<Analysis>,
+}
+
+/// Slow to prepare, so kept between spectra.
+struct Analysis {
+    transform: Arc<dyn RealToComplex<f32>>,
+    window: Vec<f32>,
+}
+
+impl Analysis {
+    fn new() -> Self {
+        let hann = |i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / WINDOW as f32).cos();
+        Self { transform: RealFftPlanner::new().plan_fft_forward(WINDOW), window: (0..WINDOW).map(hann).collect() }
+    }
 }
 
 #[repr(C)]
@@ -28,6 +43,7 @@ impl Meter {
             output_peaks: Default::default(),
             history: (0..HISTORY).map(|_| AtomicU32::new(0)).collect(),
             written: AtomicU64::new(0),
+            analysis: OnceLock::new(),
         }
     }
 
@@ -56,14 +72,13 @@ impl Meter {
     /// The level in decibels around each of the ascending `frequencies`. A full-scale sine wave is at 0 dB.
     pub fn spectrum(&self, sample_rate: f64, frequencies: &[f32], levels: &mut [f32]) {
         let end = self.written.load(Relaxed);
-        let mut samples: Vec<f32> = (0..WINDOW)
-            .map(|i| {
-                let position = (end + (HISTORY - WINDOW + i) as u64) as usize % HISTORY;
-                let hann = 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / WINDOW as f32).cos();
-                f32::from_bits(self.history[position].load(Relaxed)) * hann
-            })
+        let Analysis { transform, window } = self.analysis.get_or_init(Analysis::new);
+        let start = end + (HISTORY - WINDOW) as u64;
+        let mut samples: Vec<f32> = window
+            .iter()
+            .zip(start..)
+            .map(|(weight, position)| f32::from_bits(self.history[position as usize % HISTORY].load(Relaxed)) * weight)
             .collect();
-        let transform = RealFftPlanner::new().plan_fft_forward(WINDOW);
         let mut bins = transform.make_output_vec();
         transform.process(&mut samples, &mut bins).expect("the buffers have the planned sizes");
 

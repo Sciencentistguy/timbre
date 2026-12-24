@@ -19,12 +19,12 @@ use crate::session::{Session, Target};
 use crate::settings::Settings;
 
 /// How often to check for stalled audio while running, and for missed notifications otherwise.
-const TICK: Duration = Duration::from_secs(1);
+const TICK: Duration = Duration::from_secs(2);
 /// Devices announce several changes in quick succession, and may not be ready until the last.
 const SETTLE: Duration = Duration::from_millis(150);
 /// An open session keeps the device and the Mac awake, so close it when nothing plays.
 const IDLE: Duration = Duration::from_secs(15);
-const STALL: Duration = Duration::from_secs(3);
+const STALL: Duration = Duration::from_secs(5);
 const LONGEST_RETRY: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]

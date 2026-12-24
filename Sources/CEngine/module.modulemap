@@ -1,0 +1,8 @@
+module CEngine {
+    header "CEngine.h"
+    link "timbre_engine"
+    link framework "CoreAudio"
+    link framework "CoreFoundation"
+    link framework "Foundation"
+    export *
+}
