@@ -85,9 +85,10 @@ struct DeviceSwitchingTests {
         defer { cleanUp() }
         withStore { store in
             store.switchDevice(to: "headphones")
-            store.equaliser.bypass = true
+            store.bypassesAtSameLoudness = true
             store.switchDevice(to: "speakers")
-            #expect(store.equaliser.bypass)
+            #expect(store.bypassesAtSameLoudness)
+            #expect(!store.bypassesUntouched)
         }
         withStore { store in
             store.switchDevice(to: "headphones")
@@ -126,6 +127,16 @@ struct DeviceSwitchingTests {
             store.splitsChannels = true
             #expect(store.equaliser.right[0].gain == 2)
         }
+    }
+
+    @Test func readsSettingsFromBeforeBypassCouldMatchLoudness() throws {
+        var old = Equaliser()
+        old.left[3].gain = 4
+        old.outputGain = -2
+        var values = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? [String: Any])
+        values["bypassMatchesLoudness"] = nil
+        let data = try JSONSerialization.data(withJSONObject: values)
+        #expect(try JSONDecoder().decode(Equaliser.self, from: data) == old)
     }
 
     @Test func renamingAPresetKeepsItsDevices() {

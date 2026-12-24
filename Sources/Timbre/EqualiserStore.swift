@@ -90,7 +90,6 @@ final class EqualiserStore {
     func switchDevice(to device: String) {
         save()
         let profile = profiles.profile(for: device)
-        let bypass = equaliser.bypass
         deviceUID = device
         selection = nil
         channel = .left
@@ -98,7 +97,7 @@ final class EqualiserStore {
         savedPreset = presetName.flatMap { try? library.load($0).settings.preset }
         var restored = profile.equaliser
         if !profile.hasUnsavedChanges, let savedPreset { restored.apply(preset: savedPreset) }
-        restored.bypass = bypass
+        restored.copyBypass(from: equaliser)
         equaliser = restored
         // Needed even if the settings are the same as the last device's.
         engine.configure(equaliser, for: device)
@@ -135,6 +134,24 @@ final class EqualiserStore {
         set {
             if equaliser.splitChannels && channel == .right { equaliser.right = newValue } else { equaliser.left = newValue }
         }
+    }
+
+    /// Hears the original sound, either untouched or as loud as the equalised sound.
+    var bypassesUntouched: Bool {
+        get { equaliser.bypass && !equaliser.bypassMatchesLoudness }
+        set { setBypass(newValue, matchesLoudness: false) }
+    }
+
+    var bypassesAtSameLoudness: Bool {
+        get { equaliser.bypass && equaliser.bypassMatchesLoudness }
+        set { setBypass(newValue, matchesLoudness: true) }
+    }
+
+    private func setBypass(_ bypass: Bool, matchesLoudness: Bool) {
+        var changed = equaliser
+        changed.bypass = bypass
+        changed.bypassMatchesLoudness = bypass && matchesLoudness
+        equaliser = changed
     }
 
     var canAddBand: Bool { bands.count < Equaliser.maximumBands }
@@ -330,7 +347,7 @@ final class EqualiserStore {
         saving?.cancel()
         guard let deviceUID else { return }
         var saved = equaliser
-        saved.bypass = false
+        saved.copyBypass(from: Equaliser())
         profiles[deviceUID] = DeviceProfile(
             equaliser: saved, presetName: presetName, hasUnsavedChanges: hasUnsavedChanges)
     }

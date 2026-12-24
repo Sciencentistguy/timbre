@@ -105,6 +105,7 @@ fn import_easy_effects(text: &str) -> Result<Import, String> {
     warnings.dedup();
     let settings = Settings {
         bypass: false,
+        bypass_matches_loudness: false,
         input_gain: number(equaliser, "input-gain").unwrap_or(0.0),
         output_gain: number(equaliser, "output-gain").unwrap_or(0.0),
         balance: number(equaliser, "balance").unwrap_or(0.0),

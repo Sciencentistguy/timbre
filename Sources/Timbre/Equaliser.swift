@@ -50,6 +50,8 @@ struct Equaliser: Codable, Equatable {
     static let maximumBands = 32
 
     var bypass = false
+    /// Whether bypassed audio is as loud as it would be with the equaliser, instead of being left alone.
+    var bypassMatchesLoudness = false
     var inputGain = 0.0
     var outputGain = 0.0
     var balance = 0.0
@@ -63,6 +65,7 @@ struct Equaliser: Codable, Equatable {
     var preset: Equaliser {
         var preset = self
         preset.bypass = false
+        preset.bypassMatchesLoudness = false
         preset.preventsClipping = false
         if !splitChannels { preset.right = [] }
         return preset
@@ -90,9 +93,34 @@ struct Equaliser: Codable, Equatable {
     }
 
     mutating func apply(preset: Equaliser) {
-        let (bypass, preventsClipping) = (bypass, preventsClipping)
+        let old = self
         self = preset
-        self.bypass = bypass
-        self.preventsClipping = preventsClipping
+        copyBypass(from: old)
+        preventsClipping = old.preventsClipping
+    }
+
+    mutating func copyBypass(from other: Equaliser) {
+        bypass = other.bypass
+        bypassMatchesLoudness = other.bypassMatchesLoudness
+    }
+}
+
+extension Equaliser {
+    /// Settings saved by older versions lack the newer properties.
+    init(from decoder: any Decoder) throws {
+        self.init()
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        func read<Value: Decodable>(_ key: CodingKeys, into property: WritableKeyPath<Equaliser, Value>) throws {
+            if let value = try values.decodeIfPresent(Value.self, forKey: key) { self[keyPath: property] = value }
+        }
+        try read(.bypass, into: \.bypass)
+        try read(.bypassMatchesLoudness, into: \.bypassMatchesLoudness)
+        try read(.inputGain, into: \.inputGain)
+        try read(.outputGain, into: \.outputGain)
+        try read(.balance, into: \.balance)
+        try read(.preventsClipping, into: \.preventsClipping)
+        try read(.splitChannels, into: \.splitChannels)
+        try read(.left, into: \.left)
+        try read(.right, into: \.right)
     }
 }

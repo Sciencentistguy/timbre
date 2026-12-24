@@ -35,10 +35,7 @@ struct EditorView: View {
             }
             Spacer()
             PresetMenu(store: store)
-            Toggle("Bypass", isOn: $store.equaliser.bypass)
-                .toggleStyle(.button)
-                .keyboardShortcut("b")
-                .help("Hear the original sound without interrupting it (⌘B)")
+            BypassButton(store: store)
         }
     }
 
@@ -93,6 +90,32 @@ struct EditorView: View {
             NumberField(label: name, value: value, range: range, format: Format.gain).frame(width: 52)
             Text(unit).foregroundStyle(.secondary)
         }
+    }
+}
+
+/// Bypasses at the same loudness while Shift is held. Then keeps showing that until it is switched off.
+private struct BypassButton: View {
+    @Bindable var store: EqualiserStore
+    @ViewState private var isShiftHeld = false
+
+    var body: some View {
+        let matchesLoudness = isShiftHeld || store.bypassesAtSameLoudness
+        Toggle(
+            matchesLoudness ? "Bypass at Same Loudness" : "Bypass",
+            isOn: matchesLoudness ? $store.bypassesAtSameLoudness : $store.bypassesUntouched
+        )
+        .toggleStyle(.button)
+        .keyboardShortcut("b")
+        .background {
+            // A shortcut that changes as Shift is pressed would not work.
+            Button("Bypass at Same Loudness") { store.bypassesAtSameLoudness.toggle() }
+                .keyboardShortcut("b", modifiers: [.command, .shift])
+                .opacity(0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .help("Hear the original sound (⌘B). Hold Shift to hear it about as loud as the equalised sound, for a fair comparison (⇧⌘B).")
+        .onModifierKeysChanged(mask: .shift) { _, modifiers in isShiftHeld = modifiers.contains(.shift) }
     }
 }
 

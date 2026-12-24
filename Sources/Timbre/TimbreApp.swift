@@ -56,7 +56,8 @@ private struct MenuContent: View {
     var body: some View {
         Text(store.statusText)
         Toggle("Equaliser", isOn: $store.isEnabled)
-        Toggle("Bypass", isOn: $store.equaliser.bypass).disabled(!store.isEnabled)
+        Toggle("Bypass", isOn: $store.bypassesUntouched).disabled(!store.isEnabled)
+        Toggle("Bypass at Same Loudness", isOn: $store.bypassesAtSameLoudness).disabled(!store.isEnabled)
         Divider()
         Menu("Preset for \(store.status.deviceName ?? "This Device")") { PresetList(store: store) }
         Button("Open Editor…", action: openEditor)

@@ -71,6 +71,8 @@ fn one() -> u8 {
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub bypass: bool,
+    /// Whether bypassed audio is as loud as it would be with the equaliser, instead of being left alone.
+    pub bypass_matches_loudness: bool,
     pub input_gain: f64,
     pub output_gain: f64,
     /// From -100, left only, to 100, right only.
