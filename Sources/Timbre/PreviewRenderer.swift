@@ -17,7 +17,7 @@ enum PreviewRenderer {
             Band(frequency: 4_100, q: 3, gain: 3.1, mute: true),
             Band(frequency: 6_200, q: 4, gain: -5),
             Band(kind: .highShelf, frequency: 10_000, q: 0.7, gain: 2.5),
-        ]
+        ] + [40, 160, 500, 1_400, 14_000].map { Band(frequency: $0) }
         store.selection = 4
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

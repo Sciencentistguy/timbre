@@ -37,6 +37,9 @@ struct Band: Codable, Equatable {
     var gain = 0.0
     var mute = false
     var solo = false
+
+    /// Whether the band leaves audio as it is.
+    var isUnused: Bool { kind == .off || kind.hasGain && gain == 0 }
 }
 
 /// Mirrors `Settings` in the engine.
@@ -59,6 +62,22 @@ struct Equaliser: Codable, Equatable {
         preset.preventsClipping = false
         if !splitChannels { preset.right = [] }
         return preset
+    }
+
+    /// The positions of bands that do nothing on either side. One that is soloed silences the others, so it counts as used.
+    var unusedBands: [Int] {
+        left.indices.filter { index in
+            let sides = splitChannels && right.indices.contains(index) ? [left[index], right[index]] : [left[index]]
+            return sides.allSatisfy { $0.isUnused && !$0.solo }
+        }
+    }
+
+    /// Always leaves a band to work with.
+    mutating func removeUnusedBands() {
+        var unused = IndexSet(unusedBands)
+        if unused.count == left.count { unused.remove(0) }
+        left = left.enumerated().filter { !unused.contains($0.offset) }.map(\.element)
+        right = right.enumerated().filter { !unused.contains($0.offset) }.map(\.element)
     }
 
     mutating func apply(preset: Equaliser) {

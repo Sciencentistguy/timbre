@@ -89,7 +89,14 @@ impl Meter {
             let high = edge(frequencies.get(index + 1)) / bin_width;
             let first = (low.round() as usize).min(bins.len() - 1);
             let last = (high.round() as usize).clamp(first, bins.len() - 1);
-            let peak = bins[first..=last].iter().fold(0f32, |peak, bin| peak.max(bin.norm()));
+            let peak = if high - low < 2.0 {
+                // Low frequencies are closer together than the bins.
+                let position = (frequencies[index] / bin_width).min((bins.len() - 1) as f32);
+                let (below, above) = (bins[position.floor() as usize].norm(), bins[position.ceil() as usize].norm());
+                below + (above - below) * position.fract()
+            } else {
+                bins[first..=last].iter().fold(0f32, |peak, bin| peak.max(bin.norm()))
+            };
             // The Hann window halves the amplitude, and half of the remainder is in the negative frequencies.
             *level = 20.0 * (peak * 4.0 / WINDOW as f32).max(1e-7).log10();
         }

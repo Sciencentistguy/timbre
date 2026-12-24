@@ -90,12 +90,20 @@ struct ResponseGraph: View {
         let gain = band.kind.hasGain ? band.gain : 0
         let isSelected = store.selection == index
         let isAudible = band.kind != .off && !band.mute
-        return Text("\(index + 1)")
-            .font(.system(size: 9, weight: .semibold)).monospacedDigit()
-            .foregroundStyle(isSelected ? .white : .primary)
+        let isDot = band.isUnused && !isSelected
+        return Group {
+            if isDot {
+                Circle().fill(.tint).frame(width: 7, height: 7).opacity(0.6)
+            } else {
+                Text("\(index + 1)")
+                    .font(.system(size: 9, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(isSelected ? .white : .primary)
+                    .frame(width: 19, height: 19)
+                    .background(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.background), in: .circle)
+                    .overlay { Circle().strokeBorder(.tint, lineWidth: 1.5) }
+            }
+        }
             .frame(width: 19, height: 19)
-            .background(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.background), in: .circle)
-            .overlay { Circle().strokeBorder(.tint, lineWidth: 1.5) }
             .opacity(isAudible ? 1 : 0.4)
             .contentShape(.circle)
             .position(
@@ -109,7 +117,8 @@ struct ResponseGraph: View {
                     .onChanged { move(index, by: $0.translation, scale) }
                     .onEnded { _ in drag = nil }
             )
-            .help("Drag to change the frequency and gain. Hold Option to change Q. Double-click to reset the gain.")
+            .zIndex(isSelected ? 2 : isDot ? 0 : 1)
+            .help("Band \(index + 1). Drag to change the frequency and gain. Hold Option to change Q. Double-click to reset the gain.")
     }
 
     private func select(_ index: Int) {

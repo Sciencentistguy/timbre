@@ -94,4 +94,30 @@ struct DeviceSwitchingTests {
             #expect(!store.equaliser.bypass)
         }
     }
+
+    @Test func removingUnusedBandsKeepsTheSound() {
+        var equaliser = Equaliser()
+        equaliser.left[2].gain = 3
+        equaliser.left[5].kind = .highPass
+        equaliser.left[7].solo = true
+        let before = Engine.response(of: equaliser, channel: 0, at: ResponseScale.curve, sampleRate: 48_000).decibels
+        equaliser.removeUnusedBands()
+        #expect(equaliser.left.map(\.frequency) == [125, 1_000, 4_000])
+        let after = Engine.response(of: equaliser, channel: 0, at: ResponseScale.curve, sampleRate: 48_000).decibels
+        #expect(before == after)
+
+        var flat = Equaliser()
+        flat.removeUnusedBands()
+        #expect(flat.left.count == 1)
+    }
+
+    @Test func aBandUsedOnOneSideIsKept() {
+        var equaliser = Equaliser()
+        equaliser.right = equaliser.left
+        equaliser.splitChannels = true
+        equaliser.right[3].gain = 2
+        equaliser.removeUnusedBands()
+        #expect(equaliser.left.map(\.frequency) == [250])
+        #expect(equaliser.right.map(\.gain) == [2])
+    }
 }

@@ -166,6 +166,11 @@ final class EqualiserStore {
         equaliser.right.sort { $0.frequency < $1.frequency }
     }
 
+    func removeUnusedBands() {
+        selection = nil
+        equaliser.removeUnusedBands()
+    }
+
     func flatten() {
         for index in equaliser.left.indices { equaliser.left[index].gain = 0 }
         for index in equaliser.right.indices { equaliser.right[index].gain = 0 }
@@ -218,7 +223,9 @@ final class EqualiserStore {
         for url in urls {
             let title = url.deletingPathExtension().lastPathComponent
             attempt("Could not import “\(title)”") {
-                let preset = try PresetLibrary.read(url)
+                var preset = try PresetLibrary.read(url)
+                // Easy Effects' presets often have 32 bands, however few are used.
+                preset.settings.removeUnusedBands()
                 let name = library.unusedName(like: PresetLibrary.validName(title) ?? "Imported")
                 try library.save(preset.settings, as: name)
                 presetNames = library.names

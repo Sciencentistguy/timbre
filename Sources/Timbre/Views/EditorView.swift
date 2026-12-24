@@ -68,6 +68,9 @@ struct EditorView: View {
                 HStack {
                     Button("Flatten") { store.flatten() }.help("Set every band's gain to zero")
                     Button("Sort") { store.sortBands() }.help("Put the bands in order of frequency")
+                    if !store.equaliser.unusedBands.isEmpty && store.bands.count > 1 {
+                        Button("Remove Unused") { store.removeUnusedBands() }.help("Delete the bands that do nothing")
+                    }
                 }
                 .controlSize(.small)
             }
