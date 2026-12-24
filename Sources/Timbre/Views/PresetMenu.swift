@@ -16,7 +16,7 @@ struct PresetList: View {
 struct PresetMenu: View {
     @Bindable var store: EqualiserStore
     @ViewState private var isNaming = false
-    @ViewState private var isDeleting = false
+    @Environment(\.openWindow) private var openWindow
     @ViewState private var newName = ""
 
     var body: some View {
@@ -33,7 +33,7 @@ struct PresetMenu: View {
                 isNaming = true
             }
             .keyboardShortcut("s", modifiers: [.command, .shift])
-            Button("Delete Preset…") { isDeleting = true }.disabled(store.presetName == nil)
+            Button("Manage Presets…") { openWindow(id: PresetManager.windowID) }
             Divider()
             Button("Import…", action: importFiles)
             Button("Export…", action: export)
@@ -51,9 +51,6 @@ struct PresetMenu: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("An existing preset with the same name will be replaced.")
-        }
-        .confirmationDialog("Delete “\(store.presetName ?? "")”?", isPresented: $isDeleting) {
-            Button("Move to Bin", role: .destructive) { store.presetName.map(store.deletePreset) }
         }
     }
 

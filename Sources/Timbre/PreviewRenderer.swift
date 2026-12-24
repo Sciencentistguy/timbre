@@ -22,6 +22,7 @@ enum PreviewRenderer {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try await write(store, .aqua, to: folder.appending(path: "editor-light.png"))
+            try await write(PresetManager(store: store), .aqua, NSSize(width: 320, height: 360), to: folder.appending(path: "presets.png"))
             store.splitsChannels = true
             store.equaliser.right[1].gain = -2
             try await write(store, .darkAqua, to: folder.appending(path: "editor-dark-split.png"))
@@ -31,11 +32,17 @@ enum PreviewRenderer {
     }
 
     private static func write(_ store: EqualiserStore, _ name: NSAppearance.Name, to url: URL) async throws {
-        let host = NSHostingView(rootView: EditorView(store: store).background(Color(nsColor: .windowBackgroundColor)))
+        try await write(EditorView(store: store), name, NSSize(width: 940, height: 760), to: url)
+    }
+
+    private static func write(
+        _ view: some View, _ name: NSAppearance.Name, _ size: NSSize, to url: URL
+    ) async throws {
+        let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
         let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: name)
         window.contentView = host
-        window.setContentSize(NSSize(width: 940, height: 760))
+        window.setContentSize(size)
         try await Task.sleep(for: .milliseconds(300))
         host.layoutSubtreeIfNeeded()
         guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw CocoaError(.fileWriteUnknown) }

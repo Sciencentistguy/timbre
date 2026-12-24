@@ -12,11 +12,19 @@ struct TimbreApp: App {
         }
         Window("Timbre", id: "editor") {
             EditorView(store: delegate.store)
-                .onAppear { NSApp.setActivationPolicy(.regular) }
-                .onDisappear { NSApp.setActivationPolicy(.accessory) }
+                .onAppear { delegate.openWindows += 1 }
+                .onDisappear { delegate.openWindows -= 1 }
         }
         .defaultSize(width: 940, height: 760)
         .defaultLaunchBehavior(delegate.isFirstLaunch ? .presented : .suppressed)
+        .restorationBehavior(.disabled)
+        Window("Presets", id: PresetManager.windowID) {
+            PresetManager(store: delegate.store)
+                .onAppear { delegate.openWindows += 1 }
+                .onDisappear { delegate.openWindows -= 1 }
+        }
+        .defaultSize(width: 320, height: 360)
+        .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
     }
 }
@@ -64,6 +72,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let store: EqualiserStore
     let isFirstLaunch: Bool
     var openEditor: () -> Void = {}
+    /// The app is only in the Dock while it has windows.
+    var openWindows = 0 {
+        didSet { NSApp.setActivationPolicy(openWindows > 0 ? .regular : .accessory) }
+    }
     private let previewFolder = AppDelegate.argument("--render-previews")
     private let diagnosticsFile = AppDelegate.argument("--diagnose")
 

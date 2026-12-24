@@ -128,6 +128,24 @@ struct DeviceSwitchingTests {
         }
     }
 
+    @Test func renamingAPresetKeepsItsDevices() {
+        defer { cleanUp() }
+        withStore { store in
+            store.switchDevice(to: "headphones")
+            #expect(store.addPreset() == "New Preset")
+            #expect(store.addPreset() == "New Preset 2")
+            store.switchDevice(to: "speakers")
+            #expect(store.renamePreset("New Preset 2", to: "new preset") == nil)
+            #expect(store.message != nil)
+            #expect(store.renamePreset("New Preset 2", to: " ") == nil)
+            #expect(store.renamePreset("New Preset 2", to: "Bass") == "Bass")
+            #expect(store.renamePreset("Bass", to: "bass") == "bass")
+            #expect(store.presetNames == ["bass", "New Preset"])
+            store.switchDevice(to: "headphones")
+            #expect(store.presetName == "bass")
+        }
+    }
+
     @Test func savingIgnoresCase() {
         defer { cleanUp() }
         withStore { store in

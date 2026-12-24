@@ -60,6 +60,13 @@ struct DeviceProfiles {
         save()
     }
 
+    mutating func renamePreset(_ name: String, to newName: String) {
+        for device in profiles.keys where profiles[device]?.presetName == name {
+            profiles[device]?.presetName = newName
+        }
+        save()
+    }
+
     private func save() {
         guard let defaults, let data = try? JSONEncoder().encode(profiles) else { return }
         defaults.set(data, forKey: Self.key)

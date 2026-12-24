@@ -37,6 +37,10 @@ struct PresetLibrary {
         try FileManager.default.trashItem(at: url(for: name), resultingItemURL: nil)
     }
 
+    func rename(_ name: String, to newName: String) throws {
+        try FileManager.default.moveItem(at: url(for: name), to: url(for: newName))
+    }
+
     /// A version of the name that can be a file's, or nil if nothing is left of it.
     static func validName(_ name: String) -> String? {
         let name = name.replacing(/[\/:]/, with: "-").trimmingCharacters(in: .whitespacesAndNewlines)

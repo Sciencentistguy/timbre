@@ -240,6 +240,32 @@ final class EqualiserStore {
         }
     }
 
+    /// Files can also be added to the folder by hand.
+    func refreshPresets() { presetNames = library.names }
+
+    /// Saves the current settings under a name that is not in use, and returns it.
+    func addPreset() -> String? {
+        let name = library.unusedName(like: "New Preset")
+        savePreset(as: name)
+        return presetNames.contains(name) ? name : nil
+    }
+
+    /// Returns the name that it now has, or nil if it could not be renamed.
+    func renamePreset(_ name: String, to newName: String) -> String? {
+        guard let newName = PresetLibrary.validName(newName), newName != name else { return nil }
+        let isTaken = library.names.contains { $0 != name && $0.caseInsensitiveCompare(newName) == .orderedSame }
+        var renamed: String?
+        attempt("Could not rename “\(name)”") {
+            if isTaken { throw EngineError(errorDescription: "There is already a preset called “\(newName)”.") }
+            try library.rename(name, to: newName)
+            presetNames = library.names
+            profiles.renamePreset(name, to: newName)
+            if presetName == name { presetName = newName }
+            renamed = newName
+        }
+        return renamed
+    }
+
     func deletePreset(_ name: String) {
         attempt("Could not delete “\(name)”") {
             try library.moveToBin(name)
