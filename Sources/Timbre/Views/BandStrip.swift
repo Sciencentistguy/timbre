@@ -6,16 +6,17 @@ struct BandStrip: View {
 
     var body: some View {
         let range = ResponseScale.range(for: store.bands)
+        let revision = store.bandsRevision
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 6) {
-                    ForEach(store.bands.indices, id: \.self) { index in
+                    ForEach(store.bands.indices.map { BandID(index: $0, revision: revision) }, id: \.self) { id in
+                        let index = id.index
                         BandColumn(
-                            store: store, index: index, band: store.bands[index], range: range,
+                            store: store, id: id, band: store.bands[index], range: range,
                             isSelected: store.selection == index, canDelete: store.bands.count > 1
                         )
                         .equatable()
-                        .id(index)
                     }
                     Button("Add Band", systemImage: "plus") { store.addBand(Band(frequency: 1_000)) }
                         .labelStyle(.iconOnly)
@@ -25,32 +26,40 @@ struct BandStrip: View {
                 .padding(.bottom, 10)
             }
             .onChange(of: store.selection) { _, selection in
-                if let selection { withAnimation { proxy.scrollTo(selection) } }
+                if let selection { withAnimation { proxy.scrollTo(BandID(index: selection, revision: store.bandsRevision)) } }
             }
         }
     }
 }
 
+/// Once the bands have been replaced or moved, their controls are new ones, which ends any drag or typing in the old ones.
+private struct BandID: Hashable {
+    var index: Int
+    var revision: Int
+}
+
 /// Only updates when its own band changes, so its body must not read from the store.
 private struct BandColumn: View, Equatable {
     var store: EqualiserStore
-    var index: Int
+    var id: BandID
     var band: Band
     var range: Double
     var isSelected: Bool
     var canDelete: Bool
 
     nonisolated static func == (old: Self, new: Self) -> Bool {
-        old.index == new.index && old.band == new.band && old.range == new.range
+        old.id == new.id && old.band == new.band && old.range == new.range
             && old.isSelected == new.isSelected && old.canDelete == new.canDelete
     }
+
+    private var index: Int { id.index }
 
     private func binding<Value>(_ property: WritableKeyPath<Band, Value>) -> Binding<Value> {
         Binding {
             band[keyPath: property]
         } set: {
-            // Views can outlive their band for a moment when one is removed.
-            if store.bands.indices.contains(index) { store.bands[index][keyPath: property] = $0 }
+            // Views can outlive their band for a moment.
+            if store.bandsRevision == id.revision, store.bands.indices.contains(index) { store.bands[index][keyPath: property] = $0 }
         }
     }
 

@@ -139,6 +139,27 @@ struct DeviceSwitchingTests {
         #expect(try JSONDecoder().decode(Equaliser.self, from: data) == old)
     }
 
+    @Test func unsavedChangesSurviveAnUnreadablePreset() throws {
+        defer { cleanUp() }
+        try withStore { store in
+            store.switchDevice(to: "headphones")
+            store.savePreset(as: "Bass")
+            store.equaliser.left[0].gain = 7
+            store.switchDevice(to: "speakers")
+            #expect(!store.hasUnsavedChanges)
+            let file = folder.appending(path: "Bass.json")
+            let contents = try Data(contentsOf: file)
+            try Data("{".utf8).write(to: file)
+            store.switchDevice(to: "headphones")
+            store.switchDevice(to: "speakers")
+            try contents.write(to: file)
+            store.switchDevice(to: "headphones")
+            #expect(store.presetName == "Bass")
+            #expect(store.hasUnsavedChanges)
+            #expect(store.equaliser.left[0].gain == 7)
+        }
+    }
+
     @Test func presetsCanHaveAnyNumberOfBands() {
         defer { cleanUp() }
         withStore { store in

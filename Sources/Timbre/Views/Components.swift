@@ -27,7 +27,7 @@ struct NumberField: View {
     var format: FloatingPointFormatStyle<Double>
 
     var body: some View {
-        let clamped = Binding { value } set: { value = $0.clamped(to: range) }
+        let clamped = Binding { value } set: { if $0.isFinite { value = $0.clamped(to: range) } }
         TextField(label, value: clamped, format: format)
             .labelsHidden()
             .textFieldStyle(.plain)
@@ -46,6 +46,8 @@ struct GainSlider: View {
     var isActive: Bool
     /// The range stays still during a drag, so that the knob stays under the pointer.
     @ViewState private var drag: (gain: Double, range: Double)?
+    /// Unlike the gesture's `onEnded`, this also notices when a drag is cancelled.
+    @GestureState private var isDragging = false
 
     private let knob = 14.0
 
@@ -70,16 +72,17 @@ struct GainSlider: View {
             .contentShape(.rect)
             .gesture(
                 DragGesture(minimumDistance: 1)
+                    .updating($isDragging) { _, isDragging, _ in isDragging = true }
                     .onChanged { value in
                         let start = drag ?? (gain, range)
                         drag = start
                         let change = -value.translation.height / length * 2 * start.range
                         gain = (start.gain + change).rounded(toMultipleOf: 0.1).clamped(to: Band.gains)
                     }
-                    .onEnded { _ in drag = nil }
             )
             .onTapGesture(count: 2) { gain = 0 }
         }
+        .onChange(of: isDragging) { if !isDragging { drag = nil } }
         .accessibilityElement()
         .accessibilityLabel("Gain")
         .accessibilityValue("\(gain, format: Format.gain) decibels")

@@ -223,7 +223,8 @@ final class EqualiserStore {
 
     // MARK: Presets
 
-    var hasUnsavedChanges: Bool { savedPreset.map { $0 != equaliser.preset } ?? false }
+    /// Counts a preset that cannot be read as changed, so that its file does not replace these settings later.
+    var hasUnsavedChanges: Bool { presetName != nil && savedPreset != equaliser.preset }
 
     func loadPreset(_ name: String) {
         attempt("Could not load “\(name)”") {
