@@ -38,6 +38,9 @@ struct Band: Codable, Equatable {
     var mute = false
     var solo = false
 
+    /// A band in the same place that does nothing.
+    var silent: Band { Band(mode: mode, slope: slope, frequency: frequency, q: q) }
+
     /// Whether the band leaves audio as it is.
     var isUnused: Bool { kind == .off || kind.hasGain && gain == 0 }
 }
@@ -53,6 +56,7 @@ struct Equaliser: Codable, Equatable {
     var preventsClipping = true
     var splitChannels = false
     var left = [31.5, 63, 125, 250, 500, 1_000, 2_000, 4_000, 8_000, 16_000].map { Band(frequency: $0) }
+    /// Has as many bands as the left while the channels are split. Otherwise it is empty, or what to return to.
     var right: [Band] = []
 
     /// What a preset file holds, leaving out the app's own options.
@@ -77,7 +81,12 @@ struct Equaliser: Codable, Equatable {
         var unused = IndexSet(unusedBands)
         if unused.count == left.count { unused.remove(0) }
         left = left.enumerated().filter { !unused.contains($0.offset) }.map(\.element)
-        right = right.enumerated().filter { !unused.contains($0.offset) }.map(\.element)
+        if splitChannels { right = right.enumerated().filter { !unused.contains($0.offset) }.map(\.element) }
+    }
+
+    mutating func matchSides() {
+        if left.count < right.count { left += right[left.count...].map(\.silent) }
+        if right.count < left.count { right += left[right.count...].map(\.silent) }
     }
 
     mutating func apply(preset: Equaliser) {

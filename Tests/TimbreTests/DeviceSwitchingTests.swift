@@ -95,6 +95,68 @@ struct DeviceSwitchingTests {
         }
     }
 
+    @Test func deletingABandLeavesTheOtherSideAudible() {
+        withStore { store in
+            store.equaliser.left[0].gain = 6
+            store.splitsChannels = true
+            store.addBand(Band(frequency: 25, gain: 3))
+            store.sortBands()
+            let revision = store.bandsRevision
+            store.removeBand(0)
+            #expect(store.bandsRevision != revision)
+            #expect(store.equaliser.left.map(\.frequency) == Equaliser().left.map(\.frequency))
+            #expect(store.equaliser.right.count == 10)
+            #expect(store.equaliser.right.contains { $0.frequency == 31.5 && $0.gain == 6 })
+        }
+        cleanUp()
+    }
+
+    @Test func joiningTheChannelsKeepsTheRightSide() {
+        defer { cleanUp() }
+        withStore { store in
+            store.splitsChannels = true
+            store.equaliser.right[2].gain = 5
+            store.splitsChannels = false
+            store.addBand(Band(frequency: 300, gain: 1))
+            store.splitsChannels = true
+            #expect(store.equaliser.right[2].gain == 5)
+            #expect(store.equaliser.right.count == store.equaliser.left.count)
+            store.resetToDefault()
+            store.equaliser.left[0].gain = 2
+            store.splitsChannels = true
+            #expect(store.equaliser.right[0].gain == 2)
+        }
+    }
+
+    @Test func savingIgnoresCase() {
+        defer { cleanUp() }
+        withStore { store in
+            store.savePreset(as: "Bass")
+            store.savePreset(as: "bass")
+            #expect(store.presetNames == ["Bass"])
+            #expect(store.presetName == "Bass")
+        }
+    }
+
+    @Test func importingReportsEveryProblem() async throws {
+        defer { cleanUp() }
+        let sources = folder.appending(path: "sources")
+        try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
+        let files = ["broken": "nothing", "partial": "Filter: ON PK Fc 100 Hz Gain 3 dB Q 1\nFilter: ON ZZ Fc 1 Hz"]
+        for (name, text) in files {
+            try text.write(to: sources.appending(path: "\(name).txt"), atomically: true, encoding: .utf8)
+        }
+        let store = EqualiserStore(deviceUID: "TimbreTests", defaults: nil, library: PresetLibrary(folder: folder))
+        defer { store.shutDown() }
+        var editorShown = 0
+        store.showEditor = { editorShown += 1 }
+        await store.importPresets(["broken", "partial"].map { sources.appending(path: "\($0).txt") })
+        #expect(store.message?.text.contains("broken") == true)
+        #expect(store.message?.text.contains("partial") == true)
+        #expect(store.presetNames == ["partial"])
+        #expect(editorShown == 1)
+    }
+
     @Test func removingUnusedBandsKeepsTheSound() {
         var equaliser = Equaliser()
         equaliser.left[2].gain = 3

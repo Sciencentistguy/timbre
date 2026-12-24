@@ -19,8 +19,10 @@ struct EditorView: View {
             presenting: store.message
         ) { _ in } message: { Text($0.text) }
         .dropDestination(for: URL.self) { urls, _ in
-            store.importPresets(urls)
-            return !urls.isEmpty
+            // Links from a browser would otherwise be downloaded.
+            let files = urls.filter(\.isFileURL)
+            Task { await store.importPresets(files) }
+            return !files.isEmpty
         }
     }
 

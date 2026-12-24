@@ -36,6 +36,7 @@ private struct MenuBarIcon: View {
                     openWindow(id: "editor")
                     NSApp.activate()
                 }
+                delegate.store.showEditor = delegate.openEditor
             }
     }
 }
@@ -52,7 +53,8 @@ private struct MenuContent: View {
         Menu("Preset for \(store.status.deviceName ?? "This Device")") { PresetList(store: store) }
         Button("Open Editor…", action: openEditor)
         Divider()
-        Toggle("Open at Login", isOn: $store.opensAtLogin).disabled(!store.canOpenAtLogin)
+        Toggle("Open at Login", isOn: Binding { store.opensAtLogin } set: { store.setOpensAtLogin($0) })
+            .disabled(!store.canOpenAtLogin)
         Button("Quit Timbre") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 }

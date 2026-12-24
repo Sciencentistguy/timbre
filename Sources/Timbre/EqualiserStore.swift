@@ -25,9 +25,17 @@ final class EqualiserStore {
             defaults?.set(isEnabled, forKey: "isEnabled")
         }
     }
-    var channel = Channel.left
+    var channel = Channel.left {
+        didSet { bandsRevision += 1 }
+    }
     var selection: Int?
-    var message: Message?
+    var message: Message? {
+        didSet { if message != nil { showEditor() } }
+    }
+    /// Changes whenever a position in `bands` may have come to mean another band.
+    private(set) var bandsRevision = 0
+    /// Messages appear in the editor, which may be closed.
+    @ObservationIgnored var showEditor: () -> Void = {}
 
     private(set) var status = EngineStatus()
     private(set) var presetNames: [String]
@@ -67,7 +75,10 @@ final class EqualiserStore {
     // MARK: Status
 
     /// Permissions can change while another app is in front.
-    func check() { engine.check() }
+    func check() {
+        engine.check()
+        opensAtLogin = Self.isLoginItem
+    }
 
     private func statusChanged() {
         let old = status
@@ -133,26 +144,45 @@ final class EqualiserStore {
         bands.append(band)
         // Easy Effects' presets have the same number of bands on both sides.
         if equaliser.splitChannels {
-            var silent = band
-            silent.gain = 0
-            silent.kind = .bell
-            if channel == .left { equaliser.right.append(silent) } else { equaliser.left.append(silent) }
+            if channel == .left { equaliser.right.append(band.silent) } else { equaliser.left.append(band.silent) }
         }
         selection = bands.count - 1
     }
 
     func removeBand(_ index: Int) {
         guard bands.count > 1, bands.indices.contains(index) else { return }
-        equaliser.left.remove(at: index)
-        if equaliser.right.indices.contains(index) { equaliser.right.remove(at: index) }
+        var changed = equaliser
+        let (side, other) = channel == .left || !changed.splitChannels
+            ? (\Equaliser.left, \Equaliser.right) : (\Equaliser.right, \Equaliser.left)
+        changed[keyPath: side].remove(at: index)
+        if changed.splitChannels {
+            // The other side also loses a band, but only one that does nothing.
+            let others = changed[keyPath: other]
+            let isSpare = { (index: Int) in
+                others.indices.contains(index) && others[index].isUnused && !others[index].solo
+            }
+            if let spare = isSpare(index) ? index : others.indices.last(where: isSpare) {
+                changed[keyPath: other].remove(at: spare)
+            }
+            changed.matchSides()
+        }
+        equaliser = changed
+        bandsMoved()
+    }
+
+    private func bandsMoved() {
         selection = nil
+        bandsRevision += 1
     }
 
     var splitsChannels: Bool {
         get { equaliser.splitChannels }
         set {
             var changed = equaliser
-            if newValue { changed.right = changed.left }
+            if newValue {
+                if changed.right.isEmpty { changed.right = changed.left }
+                changed.matchSides()
+            }
             changed.splitChannels = newValue
             channel = .left
             equaliser = changed
@@ -160,19 +190,20 @@ final class EqualiserStore {
     }
 
     func sortBands() {
-        selection = nil
+        bandsMoved()
         // Split channels keep separate frequencies, so each is sorted by itself.
         equaliser.left.sort { $0.frequency < $1.frequency }
-        equaliser.right.sort { $0.frequency < $1.frequency }
+        if equaliser.splitChannels { equaliser.right.sort { $0.frequency < $1.frequency } }
     }
 
     func removeUnusedBands() {
-        selection = nil
+        bandsMoved()
         equaliser.removeUnusedBands()
     }
 
     func flatten() {
         for index in equaliser.left.indices { equaliser.left[index].gain = 0 }
+        guard equaliser.splitChannels else { return }
         for index in equaliser.right.indices { equaliser.right[index].gain = 0 }
     }
 
@@ -191,14 +222,16 @@ final class EqualiserStore {
     private func show(_ settings: Equaliser, as name: String?) {
         selection = nil
         channel = .left
-        equaliser.apply(preset: settings)
+        equaliser.apply(preset: settings.preset)
         savedPreset = name == nil ? nil : settings.preset
         presetName = name
         save()
     }
 
     func savePreset(as name: String) {
-        guard let name = PresetLibrary.validName(name) else { return }
+        guard let validName = PresetLibrary.validName(name) else { return }
+        // Files' names usually ignore case, so this would replace the existing preset.
+        let name = presetNames.first { $0.caseInsensitiveCompare(validName) == .orderedSame } ?? validName
         attempt("Could not save “\(name)”") {
             try library.save(equaliser, as: name)
             // Reading it back shows exactly what the file holds.
@@ -219,11 +252,12 @@ final class EqualiserStore {
         }
     }
 
-    func importPresets(_ urls: [URL]) {
+    func importPresets(_ urls: [URL]) async {
+        var messages: [Message] = []
         for url in urls {
             let title = url.deletingPathExtension().lastPathComponent
-            attempt("Could not import “\(title)”") {
-                var preset = try PresetLibrary.read(url)
+            do {
+                var preset = try await PresetLibrary.readInBackground(url)
                 // Easy Effects' presets often have 32 bands, however few are used.
                 preset.settings.removeUnusedBands()
                 let name = library.unusedName(like: PresetLibrary.validName(title) ?? "Imported")
@@ -231,10 +265,18 @@ final class EqualiserStore {
                 presetNames = library.names
                 show(try library.load(name).settings, as: name)
                 if !preset.warnings.isEmpty {
-                    message = Message(
-                        title: "“\(name)” was imported with changes", text: preset.warnings.joined(separator: "\n"))
+                    messages.append(Message(
+                        title: "“\(name)” was imported with changes", text: preset.warnings.joined(separator: "\n")))
                 }
+            } catch {
+                messages.append(Message(title: "Could not import “\(title)”", text: error.localizedDescription))
             }
+        }
+        if messages.count > 1 {
+            let text = messages.map { "\($0.title):\n\($0.text)" }.joined(separator: "\n\n")
+            message = Message(title: "Some presets had problems", text: text)
+        } else if let only = messages.first {
+            message = only
         }
     }
 
@@ -283,12 +325,15 @@ final class EqualiserStore {
     /// A copy in the Nix store changes its path with every version, which would break the login item.
     let canOpenAtLogin = !Bundle.main.bundlePath.hasPrefix("/nix/store/")
 
-    var opensAtLogin: Bool {
-        get { SMAppService.mainApp.status == .enabled }
-        set {
-            attempt("Could not change the login item") {
-                if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            }
+    /// A copy of the system's setting, which cannot be observed.
+    private(set) var opensAtLogin = isLoginItem
+
+    private static var isLoginItem: Bool { SMAppService.mainApp.status == .enabled }
+
+    func setOpensAtLogin(_ opens: Bool) {
+        attempt("Could not change the login item") {
+            if opens { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         }
+        opensAtLogin = Self.isLoginItem
     }
 }

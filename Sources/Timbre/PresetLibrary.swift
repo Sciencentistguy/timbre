@@ -22,6 +22,12 @@ struct PresetLibrary {
         try Engine.importPreset(String(contentsOf: url, encoding: .utf8))
     }
 
+    /// Reads in the background, as files from elsewhere may be on a slow network volume.
+    static func readInBackground(_ url: URL) async throws -> ImportedPreset {
+        let text = try await Task.detached { try String(contentsOf: url, encoding: .utf8) }.value
+        return try Engine.importPreset(text)
+    }
+
     func save(_ equaliser: Equaliser, as name: String) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Engine.exportPreset(equaliser).write(to: url(for: name), options: .atomic)

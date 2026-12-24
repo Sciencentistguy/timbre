@@ -157,6 +157,7 @@ final class MeterLayerView: LiveView {
     /// Input left and right, then output left and right.
     private var levels = [Float](repeating: 0, count: 4)
     private var clippedAt = -Double.infinity
+    private var updatedAt = -Double.infinity
 
     init(store: EqualiserStore) {
         self.store = store
@@ -186,6 +187,10 @@ final class MeterLayerView: LiveView {
 
     override func update() {
         let new = store.takeLevels()
+        let now = CACurrentMediaTime()
+        defer { updatedAt = now }
+        // After a pause, these are the highest levels since it began.
+        guard now - updatedAt < 0.5 else { return }
         levels = zip(levels, new.input + new.output).map { max($0 * 0.85, $1) }
         if new.output.contains(where: { $0 > 1 }) { clippedAt = CACurrentMediaTime() }
         show()

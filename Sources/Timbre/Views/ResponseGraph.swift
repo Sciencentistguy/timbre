@@ -5,11 +5,14 @@ struct ResponseGraph: View {
     @Bindable var store: EqualiserStore
     /// The gain range stays still during a drag, so that the handle stays under the pointer.
     @ViewState private var drag: BandDrag?
+    /// Unlike the gesture's `onEnded`, this also notices when a drag is cancelled.
+    @GestureState private var isDragging = false
     @FocusState private var isFocused: Bool
 
     private struct BandDrag {
         var start: Band
         var range: Double
+        var revision: Int
     }
 
     var body: some View {
@@ -27,6 +30,7 @@ struct ResponseGraph: View {
         .focusable()
         .focusEffectDisabled()
         .focused($isFocused)
+        .onChange(of: isDragging) { if !isDragging { drag = nil } }
         .onDeleteCommand { store.selection.map(store.removeBand) }
         .background(.background.secondary)
         .clipShape(.rect(cornerRadius: 8))
@@ -79,7 +83,8 @@ struct ResponseGraph: View {
         let others = store.equaliser.splitChannels ? [1 - current] : []
         for channel in others + [current] {
             var path = Path()
-            path.addLines(zip(ResponseScale.curve, store.curves[channel]).map { CGPoint(x: scale.x($0), y: scale.y($1)) })
+            let points = zip(ResponseScale.curve, store.curves[channel]).prefix { $0.0 <= store.sampleRate / 2 }
+            path.addLines(points.map { CGPoint(x: scale.x($0), y: scale.y($1)) })
             let isCurrent = channel == current
             context.stroke(path, with: .color(isCurrent ? .accentColor : .secondary), lineWidth: isCurrent ? 2 : 1)
         }
@@ -114,8 +119,8 @@ struct ResponseGraph: View {
             .simultaneousGesture(TapGesture().onEnded { select(index) })
             .gesture(
                 DragGesture(minimumDistance: 1)
+                    .updating($isDragging) { _, isDragging, _ in isDragging = true }
                     .onChanged { move(index, by: $0.translation, scale) }
-                    .onEnded { _ in drag = nil }
             )
             .zIndex(isSelected ? 2 : isDot ? 0 : 1)
             .help("Band \(index + 1). Drag to change the frequency and gain. Hold Option to change Q. Double-click to reset the gain.")
@@ -128,7 +133,9 @@ struct ResponseGraph: View {
 
     private func move(_ index: Int, by translation: CGSize, _ scale: ResponseScale) {
         guard store.bands.indices.contains(index) else { return }
-        let drag = drag ?? BandDrag(start: store.bands[index], range: scale.range)
+        let drag = drag ?? BandDrag(start: store.bands[index], range: scale.range, revision: store.bandsRevision)
+        // The band that was being dragged may be gone, or somewhere else.
+        guard drag.revision == store.bandsRevision else { return }
         self.drag = drag
         select(index)
         var band = drag.start
