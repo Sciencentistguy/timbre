@@ -1,10 +1,12 @@
 //! The part that runs on the audio thread. It must not allocate, lock, or make system calls.
 
-use triple_buffer::Output;
+use std::mem::swap;
+
+use triple_buffer::{Input, Output, triple_buffer};
 
 use crate::filter::Biquad;
 use crate::meter::Meter;
-use crate::program::{MAX_SECTIONS, Program};
+use crate::program::Program;
 
 /// Coefficients are interpolated in steps of this many frames after a change.
 const CHUNK: usize = 16;
@@ -15,37 +17,135 @@ const SILENCE: f64 = 1e-30;
 /// The last two inputs, then the last two outputs.
 type SectionState = [f64; 4];
 
-pub struct Processor {
-    programs: Output<Program>,
+/// Everything whose size depends on the number of bands. `Programs` allocates one for each change, and frees the one that
+/// it replaces, so that the audio thread does neither.
+#[derive(Clone)]
+struct Workspace {
     start: Program,
     current: Program,
     target: Program,
-    ramp_chunks: u32,
-    ramp_position: u32,
     active: [Vec<usize>; 2],
-    states: Vec<[SectionState; MAX_SECTIONS]>,
+    /// For each channel, the state of each section.
+    states: Vec<Vec<SectionState>>,
 }
 
-impl Processor {
-    /// Fades in from silence, as audio may already be playing.
-    pub fn new(mut programs: Output<Program>, sample_rate: f64, channels: usize) -> Self {
-        let target = programs.read().clone();
+impl Workspace {
+    fn new(mut target: Program, sections: usize, channels: usize) -> Self {
+        for channel in &mut target.channels {
+            channel.sections.resize(sections, Biquad::IDENTITY);
+        }
+        // Fades in from silence, as audio may already be playing.
         let mut start = target.clone();
         for channel in &mut start.channels {
             channel.gain = 0.0;
         }
-        let mut processor = Self {
-            programs,
+        let mut workspace = Self {
             current: start.clone(),
             start,
             target,
-            ramp_chunks: (sample_rate * RAMP_SECONDS / CHUNK as f64).ceil() as u32,
-            ramp_position: 0,
-            active: [Vec::with_capacity(MAX_SECTIONS), Vec::with_capacity(MAX_SECTIONS)],
-            states: vec![[[0.0; 4]; MAX_SECTIONS]; channels],
+            active: [Vec::with_capacity(sections), Vec::with_capacity(sections)],
+            states: vec![vec![[0.0; 4]; sections]; channels],
         };
-        processor.find_active_sections();
-        processor
+        workspace.find_active_sections();
+        workspace
+    }
+
+    /// Carries on from where another one is.
+    fn continue_from(&mut self, old: &Self) {
+        for program in [&mut self.start, &mut self.current] {
+            for channel in &mut program.channels {
+                channel.sections.fill(Biquad::IDENTITY);
+            }
+            copy_program(&old.current, program);
+        }
+        for (old, new) in old.states.iter().zip(&mut self.states) {
+            copy(old, new);
+        }
+        self.find_active_sections();
+    }
+
+    fn interpolate(&mut self, progress: f64) {
+        for side in 0..2 {
+            let (start, target) = (&self.start.channels[side], &self.target.channels[side]);
+            let current = &mut self.current.channels[side];
+            current.gain = start.gain + (target.gain - start.gain) * progress;
+            for &index in &self.active[side] {
+                current.sections[index] =
+                    Biquad::interpolate(&start.sections[index], &target.sections[index], progress);
+            }
+        }
+    }
+
+    fn finish(&mut self) {
+        copy_program(&self.target, &mut self.current);
+        copy_program(&self.target, &mut self.start);
+        self.find_active_sections();
+    }
+
+    fn find_active_sections(&mut self) {
+        for side in 0..2 {
+            let (start, target) = (&self.start.channels[side], &self.target.channels[side]);
+            self.active[side].clear();
+            for (index, sections) in start.sections.iter().zip(&target.sections).enumerate() {
+                if sections != (&Biquad::IDENTITY, &Biquad::IDENTITY) {
+                    self.active[side].push(index);
+                } else {
+                    for state in self.states.iter_mut().skip(side).step_by(2) {
+                        state[index] = [0.0; 4];
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Unlike `clone_from`, never allocates.
+fn copy<T: Copy>(from: &[T], to: &mut [T]) {
+    for (from, to) in from.iter().zip(to) {
+        *to = *from;
+    }
+}
+
+fn copy_program(from: &Program, to: &mut Program) {
+    for (from, to) in from.channels.iter().zip(&mut to.channels) {
+        copy(&from.sections, &mut to.sections);
+        to.gain = from.gain;
+    }
+    to.headroom = from.headroom;
+}
+
+/// Sends programs to a `Processor` on another thread.
+pub struct Programs {
+    workspaces: Input<Workspace>,
+    /// Never decreases, as removed sections still have to fade out.
+    sections: usize,
+    channels: usize,
+}
+
+impl Programs {
+    pub fn write(&mut self, program: Program) {
+        self.sections = self.sections.max(program.sections());
+        self.workspaces.write(Workspace::new(program, self.sections, self.channels));
+    }
+}
+
+pub struct Processor {
+    workspaces: Output<Workspace>,
+    workspace: Workspace,
+    ramp_chunks: u32,
+    ramp_position: u32,
+}
+
+impl Processor {
+    pub fn new(program: Program, sample_rate: f64, channels: usize) -> (Programs, Self) {
+        let sections = program.sections();
+        let workspace = Workspace::new(program, sections, channels);
+        let (input, output) = triple_buffer(&workspace);
+        let ramp_chunks = (sample_rate * RAMP_SECONDS / CHUNK as f64).ceil() as u32;
+        (
+            Programs { workspaces: input, sections, channels },
+            Self { workspaces: output, workspace, ramp_chunks, ramp_position: 0 },
+        )
     }
 
     /// Filters interleaved audio. The output may have a different number of channels: extra ones are silent.
@@ -57,21 +157,22 @@ impl Processor {
         output_channels: usize,
         meter: &Meter,
     ) {
-        if self.programs.updated() {
-            self.target.clone_from(self.programs.read());
-            self.start.clone_from(&self.current);
+        if self.workspaces.update() {
+            let new = self.workspaces.output_buffer_mut();
+            new.continue_from(&self.workspace);
+            swap(new, &mut self.workspace);
             self.ramp_position = 0;
-            self.find_active_sections();
         }
         output.fill(0.0);
-        let channels = input_channels.min(output_channels).min(self.states.len());
+        let channels = input_channels.min(output_channels).min(self.workspace.states.len());
         for (input, output) in input.chunks(CHUNK * input_channels).zip(output.chunks_mut(CHUNK * output_channels)) {
-            let gains_before = self.current.channels.each_ref().map(|channel| channel.gain);
+            let gains_before = self.workspace.current.channels.each_ref().map(|channel| channel.gain);
             self.advance_ramp();
+            let Workspace { current, active, states, .. } = &mut self.workspace;
             let frames = (input.len() / input_channels).min(output.len() / output_channels);
             for channel in 0..channels {
                 let side = channel % 2;
-                let program = &self.current.channels[side];
+                let program = &current.channels[side];
                 let gain_step = (program.gain - gains_before[side]) / frames as f64;
                 let mut gain = gains_before[side];
                 let mut samples = [0.0; CHUNK];
@@ -81,9 +182,8 @@ impl Processor {
                     input_peak = input_peak.max(frame[channel].abs());
                     *sample = f64::from(frame[channel]) * gain;
                 }
-                for &index in &self.active[side] {
-                    let state = &mut self.states[channel][index];
-                    filter(&program.sections[index], state, &mut samples[..frames]);
+                for &index in &active[side] {
+                    filter(&program.sections[index], &mut states[channel][index], &mut samples[..frames]);
                 }
                 let mut output_peak = 0f32;
                 for (sample, frame) in samples.iter().zip(output.chunks_exact_mut(output_channels)) {
@@ -102,36 +202,9 @@ impl Processor {
         }
         self.ramp_position += 1;
         if self.ramp_position == self.ramp_chunks {
-            self.current.clone_from(&self.target);
-            self.start.clone_from(&self.target);
-            self.find_active_sections();
-            return;
-        }
-        let progress = f64::from(self.ramp_position) / f64::from(self.ramp_chunks);
-        for side in 0..2 {
-            let (start, target) = (&self.start.channels[side], &self.target.channels[side]);
-            let current = &mut self.current.channels[side];
-            current.gain = start.gain + (target.gain - start.gain) * progress;
-            for &index in &self.active[side] {
-                current.sections[index] =
-                    Biquad::interpolate(&start.sections[index], &target.sections[index], progress);
-            }
-        }
-    }
-
-    fn find_active_sections(&mut self) {
-        for side in 0..2 {
-            let (start, target) = (&self.start.channels[side], &self.target.channels[side]);
-            self.active[side].clear();
-            for index in 0..MAX_SECTIONS {
-                if start.sections[index] != Biquad::IDENTITY || target.sections[index] != Biquad::IDENTITY {
-                    self.active[side].push(index);
-                } else {
-                    for state in self.states.iter_mut().skip(side).step_by(2) {
-                        state[index] = [0.0; 4];
-                    }
-                }
-            }
+            self.workspace.finish();
+        } else {
+            self.workspace.interpolate(f64::from(self.ramp_position) / f64::from(self.ramp_chunks));
         }
     }
 }
@@ -151,9 +224,9 @@ fn filter(section: &Biquad, state: &mut SectionState, samples: &mut [f64]) {
 
 #[cfg(test)]
 mod tests {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
     use std::f64::consts::TAU;
-
-    use triple_buffer::{Input, triple_buffer};
 
     use super::*;
     use crate::settings::{Band, FilterKind, FilterMode, Settings};
@@ -173,9 +246,45 @@ mod tests {
         }
     }
 
-    fn processor(settings: &Settings, channels: usize) -> (Input<Program>, Processor) {
-        let (input, output) = triple_buffer(&Program::new(settings, RATE, 2));
-        (input, Processor::new(output, RATE, channels))
+    /// Counts allocations on each thread.
+    struct CountingAllocator;
+
+    thread_local! {
+        static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    unsafe impl GlobalAlloc for CountingAllocator {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            ALLOCATIONS.set(ALLOCATIONS.get() + 1);
+            unsafe { System.alloc(layout) }
+        }
+
+        unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+            ALLOCATIONS.set(ALLOCATIONS.get() + 1);
+            unsafe { System.dealloc(pointer, layout) }
+        }
+    }
+
+    #[global_allocator]
+    static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+    fn processor(settings: &Settings, channels: usize) -> (Programs, Processor) {
+        Processor::new(Program::new(settings, RATE, 2), RATE, channels)
+    }
+
+    /// Bells across the audible range, as a stack of them in one place would add up to an enormous boost.
+    fn many_bands(count: usize) -> Settings {
+        let band = |index| Band {
+            kind: FilterKind::Bell,
+            mode: FilterMode::Apo,
+            slope: 1,
+            frequency: 20.0 * 1_000f64.powf(index as f64 / count as f64),
+            q: 2.0,
+            gain: if index % 2 == 0 { 6.0 } else { -6.0 },
+            mute: false,
+            solo: false,
+        };
+        Settings { left: (0..count).map(band).collect(), ..Settings::default() }
     }
 
     fn sine(frequency: f64, frames: usize) -> Vec<f32> {
@@ -233,6 +342,31 @@ mod tests {
     }
 
     #[test]
+    fn the_number_of_bands_can_change_without_clicks_or_allocations() {
+        let input = sine(200.0, 24_000);
+        let mut output = vec![0.0; input.len()];
+        let meter = Meter::new();
+        let (mut programs, mut processor) = processor(&many_bands(3), 2);
+        let mut last = [0.0; 2];
+        for count in [3, 200, 1, 90, 400] {
+            let program = Program::new(&many_bands(count), RATE, 2);
+            programs.write(program.clone());
+            let before = ALLOCATIONS.get();
+            for (input, output) in input.chunks(1_024).zip(output.chunks_mut(1_024)) {
+                processor.process(input, 2, output, 2, &meter);
+            }
+            assert_eq!(ALLOCATIONS.get(), before, "{count} bands");
+            let measured = 20.0 * (rms(&output[24_000..]) / rms(&input[24_000..])).log10();
+            let expected = program.response_decibels(0, 200.0, RATE);
+            assert!((measured - expected).abs() < 0.1, "{count} bands: {measured} is not {expected}");
+            if count != 3 {
+                assert!((output[0] - last[0]).abs() < 0.02, "{count} bands: {} to {}", last[0], output[0]);
+            }
+            last = [output[output.len() - 2], output[output.len() - 1]];
+        }
+    }
+
+    #[test]
     fn recovers_from_invalid_samples() {
         let mut input = sine(1_000.0, 9_600);
         input[1_000] = f32::NAN;
@@ -254,12 +388,12 @@ mod tests {
     #[test]
     #[ignore = "a benchmark: run with --release --ignored --nocapture"]
     fn speed() {
-        let mut settings = settings(3.0);
-        settings.left = settings.left.iter().cycle().take(32).cloned().collect();
-        let mut processor = processor(&settings, 2).1;
         let input = sine(1_000.0, 480_000);
-        let start = std::time::Instant::now();
-        run(&mut processor, &input, 512);
-        println!("32 bands: {:.2}% of a core at 48 kHz", start.elapsed().as_secs_f64() * 10.0);
+        for count in [10, 32, 100, 300] {
+            let mut processor = processor(&many_bands(count), 2).1;
+            let start = std::time::Instant::now();
+            run(&mut processor, &input, 512);
+            println!("{count} bands: {:.2}% of a core at 48 kHz", start.elapsed().as_secs_f64() * 10.0);
+        }
     }
 }

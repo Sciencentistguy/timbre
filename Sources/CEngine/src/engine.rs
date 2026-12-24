@@ -9,11 +9,11 @@ use objc2_core_audio::{
     kAudioDevicePropertyStreamConfiguration, kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices,
 };
 use serde::Serialize;
-use triple_buffer::{Input, triple_buffer};
 
 use crate::hal::{self, Listener, Notify, SYSTEM};
 use crate::meter::Meter;
 use crate::permission::{self, Permission};
+use crate::processor::{Processor, Programs};
 use crate::program::Program;
 use crate::session::{Session, Target};
 use crate::settings::Settings;
@@ -122,7 +122,7 @@ impl Drop for Engine {
 
 struct Active {
     session: Session,
-    programs: Input<Program>,
+    programs: Programs,
     cycles: u64,
     last_cycle: Instant,
     last_use: Instant,
@@ -250,7 +250,7 @@ impl Controller {
         let settings = self.configuration.as_ref().filter(|(uid, _)| *uid == target.uid).map(|(_, settings)| settings);
         if let Some(settings) = settings.filter(|_| self.session.is_none() && is_used && may_retry) {
             let program = Program::new(settings, target.sample_rate, target.channels);
-            self.start(target, &program);
+            self.start(target, program);
         }
 
         status.state = if self.session.is_some() {
@@ -264,9 +264,9 @@ impl Controller {
         status
     }
 
-    fn start(&mut self, target: Target, program: &Program) {
-        let (programs, output) = triple_buffer(program);
-        match Session::start(target, output, self.meter.clone()) {
+    fn start(&mut self, target: Target, program: Program) {
+        let (programs, processor) = Processor::new(program, target.sample_rate, target.channels);
+        match Session::start(target, processor, self.meter.clone()) {
             Ok(session) => {
                 let now = Instant::now();
                 self.session = Some(Active { session, programs, cycles: 0, last_cycle: now, last_use: now });

@@ -3,19 +3,17 @@
 use std::f64::consts::TAU;
 
 use crate::filter::{Biquad, SECTIONS_PER_BAND, decibels_to_gain, design};
-use crate::settings::{GAIN_LIMIT_DB, MAX_BANDS, Settings};
-
-pub const MAX_SECTIONS: usize = MAX_BANDS * SECTIONS_PER_BAND;
+use crate::settings::{GAIN_LIMIT_DB, Settings};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChannelProgram {
     /// Each band keeps its own slots, so that changing one band does not disturb the state of the others.
-    pub sections: [Biquad; MAX_SECTIONS],
+    pub sections: Vec<Biquad>,
     pub gain: f64,
 }
 
 impl ChannelProgram {
-    const UNITY: Self = Self { sections: [Biquad::IDENTITY; MAX_SECTIONS], gain: 1.0 };
+    const UNITY: Self = Self { sections: Vec::new(), gain: 1.0 };
 
     fn power(&self, omega: f64) -> f64 {
         let sections = self.sections.iter().filter(|section| **section != Biquad::IDENTITY);
@@ -51,6 +49,7 @@ impl Program {
         let balance = if channels > 1 { settings.balance.clamp(-100.0, 100.0) / 100.0 } else { 0.0 };
         for (index, channel) in program.channels.iter_mut().enumerate() {
             channel.gain = gain * if index == 0 { 1.0 - balance } else { 1.0 + balance };
+            channel.sections = vec![Biquad::IDENTITY; settings.bands(index).len() * SECTIONS_PER_BAND];
             for (position, band) in settings.active_bands(index) {
                 let start = position * SECTIONS_PER_BAND;
                 channel.sections[start..start + SECTIONS_PER_BAND].copy_from_slice(&design(band, sample_rate));
@@ -64,6 +63,11 @@ impl Program {
             }
         }
         program
+    }
+
+    /// How many sections the longer channel has.
+    pub fn sections(&self) -> usize {
+        self.channels.iter().map(|channel| channel.sections.len()).max().unwrap_or(0)
     }
 
     pub fn response_decibels(&self, channel: usize, frequency: f64, sample_rate: f64) -> f64 {

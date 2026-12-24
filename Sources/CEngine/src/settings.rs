@@ -2,7 +2,6 @@ use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Serialize};
 
-pub const MAX_BANDS: usize = 32;
 pub const MAX_SLOPE: u8 = 4;
 pub const GAIN_LIMIT_DB: f64 = 36.0;
 pub const FREQUENCIES: RangeInclusive<f64> = 10.0..=22_000.0;
@@ -87,8 +86,7 @@ pub struct Settings {
 
 impl Settings {
     pub fn bands(&self, channel: usize) -> &[Band] {
-        let bands = if self.split_channels && channel % 2 == 1 { &self.right } else { &self.left };
-        &bands[..bands.len().min(MAX_BANDS)]
+        if self.split_channels && channel % 2 == 1 { &self.right } else { &self.left }
     }
 
     /// The bands that can be heard, with their positions.

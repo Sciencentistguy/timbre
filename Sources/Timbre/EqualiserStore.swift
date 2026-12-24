@@ -154,10 +154,7 @@ final class EqualiserStore {
         equaliser = changed
     }
 
-    var canAddBand: Bool { bands.count < Equaliser.maximumBands }
-
     func addBand(_ band: Band) {
-        guard canAddBand else { return }
         bands.append(band)
         // Easy Effects' presets have the same number of bands on both sides.
         if equaliser.splitChannels {
@@ -324,7 +321,15 @@ final class EqualiserStore {
     }
 
     func exportPreset(to url: URL) {
-        attempt("Could not export the preset") { try Engine.exportPreset(equaliser).write(to: url, options: .atomic) }
+        attempt("Could not export the preset") {
+            try Engine.exportPreset(equaliser).write(to: url, options: .atomic)
+            let limit = 32
+            if equaliser.left.count > limit {
+                message = Message(
+                    title: "Easy Effects will not use every band",
+                    text: "The preset has \(equaliser.left.count) bands, but Easy Effects only reads the first \(limit).")
+            }
+        }
     }
 
     private func attempt(_ title: String, _ action: () throws -> Void) {

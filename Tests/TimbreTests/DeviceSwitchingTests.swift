@@ -139,6 +139,17 @@ struct DeviceSwitchingTests {
         #expect(try JSONDecoder().decode(Equaliser.self, from: data) == old)
     }
 
+    @Test func presetsCanHaveAnyNumberOfBands() {
+        defer { cleanUp() }
+        withStore { store in
+            for index in 0..<90 { store.addBand(Band(frequency: 100 + Double(index), gain: 1)) }
+            store.savePreset(as: "Many")
+            store.resetToDefault()
+            store.loadPreset("Many")
+            #expect(store.bands.count == 100)
+        }
+    }
+
     @Test func renamingAPresetKeepsItsDevices() {
         defer { cleanUp() }
         withStore { store in

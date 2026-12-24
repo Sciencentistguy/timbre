@@ -6,9 +6,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-use crate::settings::{
-    Band, FREQUENCIES, FilterKind, FilterMode, GAIN_LIMIT_DB, MAX_BANDS, MAX_SLOPE, QUALITIES, Settings,
-};
+use crate::settings::{Band, FREQUENCIES, FilterKind, FilterMode, GAIN_LIMIT_DB, MAX_SLOPE, QUALITIES, Settings};
 
 const BUTTERWORTH_Q: f64 = std::f64::consts::FRAC_1_SQRT_2;
 
@@ -92,7 +90,7 @@ fn import_easy_effects(text: &str) -> Result<Import, String> {
         warnings.push("Pitch shift is not supported.".into());
     }
 
-    let count = number(equaliser, "num-bands").map_or(MAX_BANDS, |count| count.max(0.0) as usize).min(MAX_BANDS);
+    let count = number(equaliser, "num-bands").map_or(usize::MAX, |count| count.max(0.0) as usize);
     let mut channel = |key| {
         let bands = equaliser.get(key).and_then(Value::as_object);
         bands.map_or_else(Vec::new, |bands| read_bands(bands, count, &mut warnings))
@@ -250,11 +248,7 @@ fn import_apo(text: &str) -> Result<Import, String> {
                 };
                 let channels = [&mut settings.left, &mut settings.right].into_iter().zip(sides);
                 for (bands, _) in channels.filter(|(_, is_included)| *is_included) {
-                    if bands.len() < MAX_BANDS {
-                        bands.push(band.clone());
-                    } else {
-                        warnings.push(format!("Only the first {MAX_BANDS} filters were imported."));
-                    }
+                    bands.push(band.clone());
                 }
             }
             "filter" => {}
@@ -410,11 +404,11 @@ mod tests {
     }
 
     #[test]
-    fn counts_only_active_filters_towards_the_limit() {
-        let on = "Filter: ON PK Fc 1000 Hz Gain 3 dB Q 1\n";
-        let off = "Filter: OFF PK Fc 1000 Hz Gain 3 dB Q 1\n";
-        assert!(import(&(on.repeat(32) + off)).unwrap().warnings.is_empty());
-        assert_eq!(import(&on.repeat(33)).unwrap().warnings.len(), 1);
+    fn keeps_any_number_of_bands() {
+        let text = "Filter: ON PK Fc 1000 Hz Gain 3 dB Q 1\n".repeat(100) + "Filter: OFF PK Fc 1000 Hz Gain 3 dB Q 1\n";
+        let settings = import(&text).unwrap().settings;
+        assert_eq!(settings.left.len(), 100);
+        assert_eq!(import(&export_easy_effects(&settings)).unwrap().settings.left, settings.left);
     }
 
     #[test]

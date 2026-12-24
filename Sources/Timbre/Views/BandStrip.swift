@@ -19,7 +19,6 @@ struct BandStrip: View {
                     }
                     Button("Add Band", systemImage: "plus") { store.addBand(Band(frequency: 1_000)) }
                         .labelStyle(.iconOnly)
-                        .disabled(!store.canAddBand)
                         .padding(.horizontal, 8)
                         .help("Add a band")
                 }

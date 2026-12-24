@@ -47,8 +47,6 @@ struct Band: Codable, Equatable {
 
 /// Mirrors `Settings` in the engine.
 struct Equaliser: Codable, Equatable {
-    static let maximumBands = 32
-
     var bypass = false
     /// Whether bypassed audio is as loud as it would be with the equaliser, instead of being left alone.
     var bypassMatchesLoudness = false

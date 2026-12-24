@@ -23,12 +23,10 @@ use objc2_core_audio::{
 use objc2_core_audio_types::{AudioBuffer, AudioBufferList, AudioTimeStamp, kAudioFormatFlagIsFloat};
 use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFRetained, CFString, CFType, Type};
 use objc2_foundation::{NSArray, NSNumber, NSString};
-use triple_buffer::Output;
 
 use crate::hal::{self, Error, Result, Scope, check, key};
 use crate::meter::Meter;
 use crate::processor::Processor;
-use crate::program::Program;
 
 /// The aggregate device appears asynchronously.
 const DEVICE_TIMEOUT: Duration = Duration::from_secs(3);
@@ -71,10 +69,9 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn start(target: Target, programs: Output<Program>, meter: Arc<Meter>) -> Result<Self> {
+    pub fn start(target: Target, processor: Processor, meter: Arc<Meter>) -> Result<Self> {
         let tap = Tap::new(&target.uid)?;
         let aggregate = Aggregate::new(&target, &tap.uid)?;
-        let processor = Processor::new(programs, target.sample_rate, target.channels);
         let io = Io::start(aggregate.0, target.input_streams, processor, meter)?;
         Ok(Self { target, io, _aggregate: aggregate, _tap: tap })
     }
