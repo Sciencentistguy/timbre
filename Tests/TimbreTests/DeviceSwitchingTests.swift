@@ -139,6 +139,23 @@ struct DeviceSwitchingTests {
         #expect(try JSONDecoder().decode(Equaliser.self, from: data) == old)
     }
 
+    @Test func usbDevicesWithoutSerialNumbersKeepTheirSettingsOnAnotherPort() {
+        let key = { (uid: String) in DeviceIdentity.key(for: uid) { $0 == 0x113000 || $0 == 0x1420_0000 } }
+        #expect(key("AppleUSBAudioEngine:SMSL:SMSL USB AUDIO:113000:1") == "AppleUSBAudioEngine:SMSL:SMSL USB AUDIO::1")
+        #expect(key("AppleUSBAudioEngine:SMSL:SMSL USB AUDIO:14200000:1") == "AppleUSBAudioEngine:SMSL:SMSL USB AUDIO::1")
+        for other in ["AppleUSBAudioEngine:BLUE MICROPHONE:Blue Snowball:201306:1", "BuiltInSpeakerDevice"] {
+            #expect(key(other) == other)
+        }
+
+        // Settings from before keys left out the port.
+        var profiles = DeviceProfiles(defaults: nil)
+        var profile = DeviceProfile()
+        profile.equaliser.left[0].gain = 5
+        profiles["AppleUSBAudioEngine:SMSL:SMSL USB AUDIO:113000:1"] = profile
+        #expect(profiles.profile(for: "AppleUSBAudioEngine:SMSL:SMSL USB AUDIO::1") == profile)
+        #expect(profiles.profile(for: "AppleUSBAudioEngine:SMSL:Another::1") == DeviceProfile())
+    }
+
     @Test func unsavedChangesSurviveAnUnreadablePreset() throws {
         defer { cleanUp() }
         try withStore { store in

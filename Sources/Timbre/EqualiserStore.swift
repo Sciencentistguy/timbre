@@ -42,6 +42,7 @@ final class EqualiserStore {
     private(set) var presetName: String?
     /// The device whose settings these are. Stays the same while there is no output device.
     private(set) var deviceUID: String?
+    @ObservationIgnored private var profileKey = ""
     private(set) var headroom = 0.0
     /// The combined response of the bands, for the left and right channels, at `ResponseScale.curve`.
     private(set) var curves: [[Double]] = [[], []]
@@ -89,7 +90,8 @@ final class EqualiserStore {
 
     func switchDevice(to device: String) {
         save()
-        let profile = profiles.profile(for: device)
+        profileKey = DeviceIdentity.key(for: device)
+        let profile = profiles.profile(for: profileKey)
         deviceUID = device
         selection = nil
         channel = .left
@@ -352,10 +354,10 @@ final class EqualiserStore {
 
     private func save() {
         saving?.cancel()
-        guard let deviceUID else { return }
+        guard deviceUID != nil else { return }
         var saved = equaliser
         saved.copyBypass(from: Equaliser())
-        profiles[deviceUID] = DeviceProfile(
+        profiles[profileKey] = DeviceProfile(
             equaliser: saved, presetName: presetName, hasUnsavedChanges: hasUnsavedChanges)
     }
 

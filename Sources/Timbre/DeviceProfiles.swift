@@ -8,7 +8,7 @@ struct DeviceProfile: Codable, Equatable {
     var hasUnsavedChanges = false
 }
 
-/// Remembers a profile for every output device, by UID.
+/// Remembers a profile for every output device, by its `DeviceIdentity` key.
 struct DeviceProfiles {
     private static let key = "deviceProfiles"
 
@@ -36,7 +36,8 @@ struct DeviceProfiles {
     /// Devices that have not been used before start out flat.
     mutating func profile(for device: String) -> DeviceProfile {
         if let profile = profiles[device] { return profile }
-        let profile = inherited ?? DeviceProfile()
+        let older = profiles.keys.sorted().first { DeviceIdentity.matches(key: device, olderKey: $0) }
+        let profile = older.flatMap { profiles[$0] } ?? inherited ?? DeviceProfile()
         inherited = nil
         self[device] = profile
         return profile
