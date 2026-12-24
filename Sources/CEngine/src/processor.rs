@@ -174,7 +174,7 @@ mod tests {
     }
 
     fn processor(settings: &Settings, channels: usize) -> (Input<Program>, Processor) {
-        let (input, output) = triple_buffer(&Program::new(settings, RATE));
+        let (input, output) = triple_buffer(&Program::new(settings, RATE, 2));
         (input, Processor::new(output, RATE, channels))
     }
 
@@ -198,7 +198,7 @@ mod tests {
     #[test]
     fn processed_audio_matches_the_drawn_response() {
         let settings = settings(6.0);
-        let program = Program::new(&settings, RATE);
+        let program = Program::new(&settings, RATE, 2);
         for frequency in [40.0, 500.0, 1_000.0, 3_000.0, 12_000.0] {
             // An odd buffer size covers chunks that do not fill.
             let input = sine(frequency, 48_000);
@@ -224,7 +224,7 @@ mod tests {
         let input = sine(200.0, 48_000);
         let (mut programs, mut processor) = processor(&settings(-6.0), 2);
         let mut output = run(&mut processor, &input[..48_000], 512);
-        programs.write(Program::new(&settings(12.0), RATE));
+        programs.write(Program::new(&settings(12.0), RATE, 2));
         output.extend(run(&mut processor, &input[48_000..], 512));
         // A click would show as a jump much steeper than the sine wave itself.
         let steepest =

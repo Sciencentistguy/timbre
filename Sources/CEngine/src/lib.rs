@@ -123,7 +123,7 @@ pub unsafe extern "C" fn TimbreCalculateResponse(
     headroom: *mut f64,
 ) -> bool {
     let Some(settings) = (unsafe { settings(json) }) else { return false };
-    let program = Program::new(&settings, sample_rate);
+    let program = Program::new(&settings, sample_rate, 2);
     let (frequencies, decibels) =
         unsafe { (std::slice::from_raw_parts(frequencies, count), std::slice::from_raw_parts_mut(decibels, count)) };
     for (frequency, decibels) in frequencies.iter().zip(decibels) {

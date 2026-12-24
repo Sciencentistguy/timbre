@@ -192,7 +192,8 @@ impl Controller {
 
     fn configure(&mut self, device_uid: String, settings: Settings) {
         if let Some(active) = self.session.as_mut().filter(|active| active.session.target.uid == device_uid) {
-            active.programs.write(Program::new(&settings, active.session.target.sample_rate));
+            let target = &active.session.target;
+            active.programs.write(Program::new(&settings, target.sample_rate, target.channels));
         }
         self.configuration = Some((device_uid, settings));
     }
@@ -240,11 +241,15 @@ impl Controller {
                 self.session = None;
             }
         }
+        if !is_used {
+            // Nothing is being tried again, so there is no failure to report.
+            self.retry = None;
+        }
         let may_retry = self.retry.as_ref().is_none_or(|retry| Instant::now() >= retry.at);
         // A new device must not play with the last one's settings. The app sends its own once it sees the new status.
         let settings = self.configuration.as_ref().filter(|(uid, _)| *uid == target.uid).map(|(_, settings)| settings);
         if let Some(settings) = settings.filter(|_| self.session.is_none() && is_used && may_retry) {
-            let program = Program::new(settings, target.sample_rate);
+            let program = Program::new(settings, target.sample_rate, target.channels);
             self.start(target, &program);
         }
 

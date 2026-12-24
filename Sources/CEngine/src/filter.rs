@@ -70,6 +70,9 @@ pub fn design(band: &Band, sample_rate: f64) -> [Biquad; SECTIONS_PER_BAND] {
     if band.kind.has_gain() && band.gain == 0.0 {
         return sections;
     }
+    if band.frequency > sample_rate * MAX_FREQUENCY && !reaches_below(band.kind) {
+        return sections;
+    }
     let frequency = band.frequency.clamp(1.0, sample_rate * MAX_FREQUENCY);
     let gain = decibels_to_gain(band.gain.clamp(-GAIN_LIMIT_DB, GAIN_LIMIT_DB));
     match (band.kind, band.mode) {
@@ -88,6 +91,12 @@ pub fn design(band: &Band, sample_rate: f64) -> [Biquad; SECTIONS_PER_BAND] {
         }
     }
     sections
+}
+
+/// Whether a band above the highest frequency that the device can play still changes what is below. The rest would
+/// otherwise act on the wrong frequencies, such as when a call lowers a headset's sample rate.
+fn reaches_below(kind: FilterKind) -> bool {
+    matches!(kind, FilterKind::HighPass | FilterKind::LowShelf | FilterKind::Bandpass)
 }
 
 /// One of `slope` identical analogue sections, and a gain for the whole cascade.
@@ -217,6 +226,20 @@ mod tests {
                 assert_close(response(&band(FilterKind::Allpass, mode, 2, 0.0), frequency), 0.0);
             }
             assert!(response(&band(FilterKind::Notch, mode, 1, 0.0), 1_000.0) < -100.0);
+        }
+    }
+
+    #[test]
+    fn bands_above_nyquist_do_not_move_into_the_audible_range() {
+        use FilterKind::*;
+        for mode in [FilterMode::Apo, FilterMode::Rlc] {
+            for kind in [Bell, HighShelf, LowPass, Notch, Resonance, Allpass] {
+                let band = Band { frequency: 16_000.0, ..band(kind, mode, 1, 9.0) };
+                assert_eq!(design(&band, 16_000.0), [Biquad::IDENTITY; SECTIONS_PER_BAND]);
+            }
+            let shelf = Band { frequency: 16_000.0, ..band(LowShelf, mode, 1, 9.0) };
+            let power: f64 = design(&shelf, 16_000.0).iter().map(|section| section.power(0.01)).product();
+            assert_close(10.0 * power.log10(), 9.0);
         }
     }
 

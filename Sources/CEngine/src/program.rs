@@ -34,14 +34,15 @@ pub struct Program {
 impl Program {
     pub const UNITY: Self = Self { channels: [ChannelProgram::UNITY; 2], headroom: 0.0 };
 
-    pub fn new(settings: &Settings, sample_rate: f64) -> Self {
+    pub fn new(settings: &Settings, sample_rate: f64, channels: usize) -> Self {
         if settings.bypass {
             return Self::UNITY;
         }
         let mut program = Self::UNITY;
         let limit = |gain: f64| gain.clamp(-GAIN_LIMIT_DB, GAIN_LIMIT_DB);
         let gain = decibels_to_gain(limit(settings.input_gain) + limit(settings.output_gain));
-        let balance = settings.balance.clamp(-100.0, 100.0) / 100.0;
+        // There is nothing to balance on a mono device, such as a headset during a call.
+        let balance = if channels > 1 { settings.balance.clamp(-100.0, 100.0) / 100.0 } else { 0.0 };
         for (index, channel) in program.channels.iter_mut().enumerate() {
             channel.gain = gain * if index == 0 { 1.0 - balance } else { 1.0 + balance };
             for (position, band) in settings.active_bands(index) {
@@ -93,18 +94,18 @@ mod tests {
     #[test]
     fn headroom_covers_only_the_excess_gain() {
         let mut settings = Settings { prevents_clipping: true, left: vec![bell(1_234.0, 9.0)], ..Settings::default() };
-        let program = Program::new(&settings, 48_000.0);
+        let program = Program::new(&settings, 48_000.0, 2);
         assert!((program.headroom - 9.0).abs() < 0.01);
         assert!(program.response_decibels(0, 1_234.0, 48_000.0).abs() < 0.01);
         settings.input_gain = -9.5;
-        assert_eq!(Program::new(&settings, 48_000.0).headroom, 0.0);
+        assert_eq!(Program::new(&settings, 48_000.0, 2).headroom, 0.0);
     }
 
     #[test]
     fn mute_solo_and_split_choose_the_bands() {
         let mut settings = Settings { left: vec![bell(100.0, 6.0), bell(5_000.0, 6.0)], ..Settings::default() };
         let at = |settings: &Settings, channel, frequency| {
-            Program::new(settings, 48_000.0).response_decibels(channel, frequency, 48_000.0).round()
+            Program::new(settings, 48_000.0, 2).response_decibels(channel, frequency, 48_000.0).round()
         };
         settings.left[0].mute = true;
         assert_eq!((at(&settings, 0, 100.0), at(&settings, 1, 5_000.0)), (0.0, 6.0));
@@ -118,7 +119,8 @@ mod tests {
     #[test]
     fn balance_matches_easy_effects() {
         let settings = Settings { balance: 50.0, ..Settings::default() };
-        let program = Program::new(&settings, 48_000.0);
+        let program = Program::new(&settings, 48_000.0, 2);
         assert_eq!([program.channels[0].gain, program.channels[1].gain], [0.5, 1.5]);
+        assert_eq!(Program::new(&settings, 48_000.0, 1).channels[0].gain, 1.0);
     }
 }
