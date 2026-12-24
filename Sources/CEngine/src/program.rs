@@ -96,15 +96,34 @@ impl Program {
         let nyquist = sample_rate / 2.0;
         let mut peak = f64::NEG_INFINITY;
         for channel in 0..2 {
+            let response = |frequency: f64| (self.response_decibels(channel, frequency, sample_rate), frequency);
             let grid = (0..=POINTS).map(|i| LOWEST * (nyquist / LOWEST).powf(f64::from(i) / f64::from(POINTS)));
-            // A narrow band can peak between the grid's points.
+            // A narrow band can peak between the grid's points, and a shelf to one side of its frequency.
             let centres = settings.active_bands(channel).map(|(_, band)| band.frequency);
-            for frequency in grid.chain(centres).filter(|frequency| *frequency <= nyquist) {
-                peak = peak.max(self.response_decibels(channel, frequency, sample_rate));
+            let bands = self.channels[channel].sections.chunks(SECTIONS_PER_BAND);
+            let resonances = bands.filter_map(|sections| Some(sections[0].resonance()? * sample_rate / TAU));
+            let frequencies = grid.chain(centres).chain(resonances).filter(|frequency| *frequency <= nyquist);
+            let mut highest = frequencies.map(response).fold((f64::NEG_INFINITY, LOWEST), higher);
+            // The highest of those is still only close to the peak, so climb the rest of the way.
+            let mut step = 0.01;
+            while step > 1e-5 {
+                let (_, frequency) = highest;
+                let sides = [frequency / (1.0 + step), (frequency * (1.0 + step)).min(nyquist)];
+                let next = sides.map(response).into_iter().fold(highest, higher);
+                if next == highest {
+                    step /= 2.0;
+                }
+                highest = next;
             }
+            peak = peak.max(highest.0);
         }
         peak
     }
+}
+
+/// The point with the higher response, given responses and their frequencies.
+fn higher(first: (f64, f64), second: (f64, f64)) -> (f64, f64) {
+    if second.0 > first.0 { second } else { first }
 }
 
 /// The approximate power of music in each octave, which falls by about 2 dB an octave above the bass.
@@ -144,6 +163,25 @@ mod tests {
         assert!(program.response_decibels(0, 1_234.0, 48_000.0).abs() < 0.01);
         settings.input_gain = -9.5;
         assert_eq!(Program::new(&settings, 48_000.0, 2).headroom, 0.0);
+    }
+
+    #[test]
+    fn headroom_covers_narrow_peaks_of_every_shape() {
+        use FilterKind::*;
+        for kind in [Bell, LowShelf, HighShelf, Resonance, LowPass, HighPass] {
+            for (mode, slope) in [(FilterMode::Apo, 1), (FilterMode::Rlc, 1), (FilterMode::Rlc, 4)] {
+                for (frequency, q, gain) in [(103.0, 100.0, 6.0), (103.0, 20.0, -6.0), (7_013.0, 50.0, 6.0)] {
+                    let band = Band { kind, mode, slope, frequency, q, ..bell(frequency, gain) };
+                    let settings = Settings { prevents_clipping: true, left: vec![band], ..Settings::default() };
+                    let program = Program::new(&settings, 48_000.0, 2);
+                    let peak = (-40_000..=40_000)
+                        .map(|step| frequency * 2f64.powf(f64::from(step) / 40_000.0))
+                        .map(|frequency| program.response_decibels(0, frequency, 48_000.0))
+                        .fold(f64::NEG_INFINITY, f64::max);
+                    assert!(peak < 0.01, "{kind:?} {mode:?} x{slope} at {frequency} Hz, Q {q}: {peak} dB");
+                }
+            }
+        }
     }
 
     #[test]

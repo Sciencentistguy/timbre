@@ -35,6 +35,12 @@ impl Biquad {
         Self::new(expand(top), expand(bottom))
     }
 
+    /// Where the poles resonate, in radians per sample, if they do.
+    pub fn resonance(&self) -> Option<f64> {
+        let cos = -self.a1 / (2.0 * self.a2.sqrt());
+        (cos.abs() < 1.0).then(|| cos.acos())
+    }
+
     pub fn interpolate(from: &Self, to: &Self, progress: f64) -> Self {
         let mix = |from: f64, to: f64| from + (to - from) * progress;
         Self {
