@@ -65,6 +65,14 @@ impl Program {
         program
     }
 
+    /// Whether the settings would change audio, were they not bypassed.
+    pub fn is_needed(settings: &Settings, sample_rate: f64, channels: usize) -> bool {
+        let program = Self::new(&Settings { bypass: false, ..settings.clone() }, sample_rate, channels);
+        program.channels.iter().any(|channel| {
+            (channel.gain - 1.0).abs() > 1e-9 || channel.sections.iter().any(|section| *section != Biquad::IDENTITY)
+        })
+    }
+
     /// How many sections the longer channel has.
     pub fn sections(&self) -> usize {
         self.channels.iter().map(|channel| channel.sections.len()).max().unwrap_or(0)
@@ -182,6 +190,18 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn flat_settings_are_not_needed() {
+        let is_needed = |settings: &Settings| Program::is_needed(settings, 48_000.0, 2);
+        let flat = Settings { prevents_clipping: true, left: vec![bell(1_000.0, 0.0); 10], ..Settings::default() };
+        assert!(!is_needed(&flat));
+        assert!(is_needed(&Settings { input_gain: -3.0, ..flat.clone() }));
+        assert!(is_needed(&Settings { balance: 10.0, ..flat.clone() }));
+        assert!(!is_needed(&Settings { left: vec![Band { mute: true, ..bell(1_000.0, 6.0) }], ..flat.clone() }));
+        // Switching bypass off again must not have to wait for audio to be set up.
+        assert!(is_needed(&Settings { bypass: true, left: vec![bell(1_000.0, 6.0)], ..flat }));
     }
 
     #[test]

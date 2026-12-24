@@ -20,9 +20,12 @@ use crate::settings::Settings;
 
 /// How often to check for stalled audio while running, and for missed notifications otherwise.
 const TICK: Duration = Duration::from_secs(2);
+/// The same while flat, when only a missed notification could matter. Timbre may spend most of its time like this.
+const FLAT_TICK: Duration = Duration::from_secs(60);
 /// Devices announce several changes in quick succession, and may not be ready until the last.
 const SETTLE: Duration = Duration::from_millis(150);
-/// An open session keeps the device and the Mac awake, so close it when nothing plays.
+/// An open session keeps the device and the Mac awake, so close it when nothing plays. Also applies once the settings are
+/// flat, as they may only be so for a moment while a band is being dragged.
 const IDLE: Duration = Duration::from_secs(15);
 const STALL: Duration = Duration::from_secs(5);
 const LONGEST_RETRY: Duration = Duration::from_secs(30);
@@ -37,6 +40,8 @@ pub enum State {
     NoDevice,
     /// Nothing is playing.
     Idle,
+    /// The settings would not change anything, so audio is left alone.
+    Flat,
     Running,
     Failed,
 }
@@ -165,9 +170,10 @@ impl Controller {
         let _listeners = [kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices]
             .map(|selector| Listener::new(SYSTEM, selector, notify));
 
+        let mut tick = TICK;
         loop {
             let mut next = if self.enabled {
-                receiver.recv_timeout(TICK)
+                receiver.recv_timeout(tick)
             } else {
                 receiver.recv().map_err(|_| RecvTimeoutError::Disconnected)
             };
@@ -186,6 +192,7 @@ impl Controller {
                 next = receiver.try_recv().map_err(|_| RecvTimeoutError::Timeout);
             }
             let status = self.update(notify);
+            tick = if status.state == State::Flat { FLAT_TICK } else { TICK };
             self.publish(status);
         }
     }
@@ -234,7 +241,11 @@ impl Controller {
         }
         let Some(target) = target else { return Status { state: State::NoDevice, ..status } };
 
-        let is_used = hal::is_used_by_others(target.device);
+        // A new device must not play with the last one's settings. The app sends its own once it sees the new status.
+        let settings = self.configuration.as_ref().filter(|(uid, _)| *uid == target.uid).map(|(_, settings)| settings);
+        let is_flat =
+            settings.is_some_and(|settings| !Program::is_needed(settings, target.sample_rate, target.channels));
+        let is_used = !is_flat && hal::is_used_by_others(target.device);
         if let Some(active) = &mut self.session {
             active.observe(is_used);
             if active.last_use.elapsed() > IDLE || active.last_cycle.elapsed() > STALL {
@@ -246,8 +257,6 @@ impl Controller {
             self.retry = None;
         }
         let may_retry = self.retry.as_ref().is_none_or(|retry| Instant::now() >= retry.at);
-        // A new device must not play with the last one's settings. The app sends its own once it sees the new status.
-        let settings = self.configuration.as_ref().filter(|(uid, _)| *uid == target.uid).map(|(_, settings)| settings);
         if let Some(settings) = settings.filter(|_| self.session.is_none() && is_used && may_retry) {
             let program = Program::new(settings, target.sample_rate, target.channels);
             self.start(target, program);
@@ -258,6 +267,8 @@ impl Controller {
         } else if let Some(retry) = &self.retry {
             status.error = Some(retry.error.clone());
             State::Failed
+        } else if is_flat {
+            State::Flat
         } else {
             State::Idle
         };

@@ -3,7 +3,7 @@ import Foundation
 
 struct EngineStatus: Codable, Equatable {
     enum State: String, Codable {
-        case off, awaitingPermission, permissionDenied, noDevice, idle, running, failed
+        case off, awaitingPermission, permissionDenied, noDevice, idle, flat, running, failed
     }
 
     var state = State.off

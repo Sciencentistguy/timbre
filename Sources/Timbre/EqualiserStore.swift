@@ -111,6 +111,7 @@ final class EqualiserStore {
         case .permissionDenied: "Needs permission"
         case .noDevice: "No output device"
         case .idle: "Ready for \(device)"
+        case .flat: "Flat on \(device)"
         case .running where equaliser.bypass: "Bypassed on \(device)"
         case .running: "Equalising \(device)"
         case .failed: status.error ?? "Something went wrong"

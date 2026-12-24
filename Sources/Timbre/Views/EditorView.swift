@@ -138,7 +138,7 @@ private struct StatusBanner: View {
                     store.isEnabled = true
                 }
             }
-        case .off, .noDevice, .idle, .running: EmptyView()
+        case .off, .noDevice, .idle, .flat, .running: EmptyView()
         }
     }
 

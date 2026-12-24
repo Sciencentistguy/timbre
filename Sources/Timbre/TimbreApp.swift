@@ -35,7 +35,8 @@ private struct MenuBarIcon: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        let isActive = delegate.store.isEnabled && !delegate.store.equaliser.bypass
+        let store = delegate.store
+        let isActive = store.isEnabled && !store.equaliser.bypass && store.status.state != .flat
         Image(systemName: isActive ? "waveform" : "waveform.slash")
             .accessibilityLabel("Timbre")
             .onAppear {
