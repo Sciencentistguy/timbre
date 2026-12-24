@@ -22,7 +22,7 @@ struct PresetMenu: View {
 
     var body: some View {
         Menu {
-            PresetList(store: store)
+            Section("Preset for \(store.status.deviceName ?? "This Device")") { PresetList(store: store) }
             Divider()
             if let name = store.presetName {
                 Button("Save “\(name)”") { store.savePreset(as: name) }
@@ -36,9 +36,6 @@ struct PresetMenu: View {
             .keyboardShortcut("s", modifiers: [.command, .shift])
             Button("Delete Preset…") { isDeleting = true }.disabled(store.presetName == nil)
             Divider()
-            Toggle("Load Automatically for \(store.status.deviceName ?? "This Device")", isOn: $store.isDevicePreset)
-                .disabled(store.presetName == nil || store.status.deviceUID == nil)
-            Divider()
             Button("Import…") { isImporting = true }
             Button("Export…", action: export)
             Divider()
@@ -48,7 +45,7 @@ struct PresetMenu: View {
         }
         .frame(maxWidth: 260)
         .fixedSize()
-        .help("Presets use Easy Effects' format. AutoEq and Equalizer APO files can also be imported.")
+        .help("Each output device remembers its own preset and settings. Presets use Easy Effects' format. AutoEq and Equalizer APO files can also be imported.")
         .fileImporter(isPresented: $isImporting, allowedContentTypes: [.json, .plainText], allowsMultipleSelection: true) {
             if case .success(let urls) = $0 { store.importPresets(urls) }
         }

@@ -4,10 +4,10 @@ import Foundation
 @MainActor
 enum Diagnostics {
     static func run(_ store: EqualiserStore, writingTo file: URL) async {
-        store.equaliser.preventsClipping = false
-        store.equaliser.left = [Band(frequency: 1_000, gain: 12)]
         store.isEnabled = true
         while [.off, .awaitingPermission].contains(store.status.state) { try? await Task.sleep(for: .milliseconds(100)) }
+        store.equaliser.preventsClipping = false
+        store.equaliser.left = [Band(frequency: 1_000, gain: 12)]
         var lines: [String] = []
         for step in 0..<20 {
             try? await Task.sleep(for: .milliseconds(500))

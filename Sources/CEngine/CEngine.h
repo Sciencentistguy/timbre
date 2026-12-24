@@ -24,8 +24,9 @@ TimbreEngine *TimbreEngineCreate(const char *_Nullable device_uid, void (*on_cha
 void TimbreEngineDestroy(TimbreEngine *engine);
 
 void TimbreEngineSetEnabled(TimbreEngine *engine, bool enabled);
-/// Returns false if `json` is invalid.
-bool TimbreEngineConfigure(TimbreEngine *engine, const char *json);
+/// Sets how one device is equalised. The engine leaves the audio alone after switching to another device until it is
+/// configured for that one. Returns false if `json` is invalid.
+bool TimbreEngineConfigure(TimbreEngine *engine, const char *device_uid, const char *json);
 /// Looks again at anything that macOS does not report, such as permissions.
 void TimbreEngineCheck(TimbreEngine *engine);
 

@@ -49,7 +49,7 @@ private struct MenuContent: View {
         Toggle("Equaliser", isOn: $store.isEnabled)
         Toggle("Bypass", isOn: $store.equaliser.bypass).disabled(!store.isEnabled)
         Divider()
-        Menu("Preset") { PresetList(store: store) }
+        Menu("Preset for \(store.status.deviceName ?? "This Device")") { PresetList(store: store) }
         Button("Open Editor…", action: openEditor)
         Divider()
         Toggle("Open at Login", isOn: $store.opensAtLogin).disabled(!store.canOpenAtLogin)

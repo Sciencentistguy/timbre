@@ -6,6 +6,8 @@ import SwiftUI
 enum PreviewRenderer {
     static func render(to folder: URL) async {
         let store = EqualiserStore(defaults: nil)
+        // Finding the output device loads its settings, which would replace the ones below.
+        for _ in 0..<20 where store.deviceUID == nil { try? await Task.sleep(for: .milliseconds(100)) }
         store.equaliser.left = [
             Band(kind: .highPass, mode: .rlc, slope: 1, frequency: 28, q: 0.7),
             Band(kind: .lowShelf, frequency: 105, q: 0.7, gain: 5.5),

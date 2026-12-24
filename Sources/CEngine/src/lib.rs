@@ -79,9 +79,14 @@ pub unsafe extern "C" fn TimbreEngineCheck(engine: &Engine) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn TimbreEngineConfigure(engine: &Engine, json: *const c_char) -> bool {
-    let settings = unsafe { settings(json) };
-    settings.map(|settings| engine.send(Command::Configure(settings))).is_some()
+pub unsafe extern "C" fn TimbreEngineConfigure(
+    engine: &Engine,
+    device_uid: *const c_char,
+    json: *const c_char,
+) -> bool {
+    let (Some(device_uid), Some(settings)) = (unsafe { (string(device_uid), settings(json)) }) else { return false };
+    engine.send(Command::Configure { device_uid: device_uid.to_owned(), settings });
+    true
 }
 
 #[unsafe(no_mangle)]

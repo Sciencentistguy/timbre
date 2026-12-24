@@ -32,12 +32,14 @@ final class EqualiserStore {
     private(set) var status = EngineStatus()
     private(set) var presetNames: [String]
     private(set) var presetName: String?
+    /// The device whose settings these are. Stays the same while there is no output device.
+    private(set) var deviceUID: String?
     private(set) var headroom = 0.0
     /// The combined response of the bands, for the left and right channels, at `ResponseScale.curve`.
     private(set) var curves: [[Double]] = [[], []]
 
     private var savedPreset: Equaliser?
-    private var devicePresets: [String: String]
+    @ObservationIgnored private var profiles: DeviceProfiles
     @ObservationIgnored private var engine: Engine!
     @ObservationIgnored private var saving: Task<Void, Never>?
     private let defaults: UserDefaults?
@@ -47,17 +49,12 @@ final class EqualiserStore {
     init(deviceUID: String? = nil, defaults: UserDefaults? = .standard, library: PresetLibrary = .standard) {
         self.defaults = defaults
         self.library = library
-        let saved = defaults?.data(forKey: "equaliser").flatMap { try? JSONDecoder().decode(Equaliser.self, from: $0) }
-        equaliser = saved ?? Equaliser()
+        profiles = DeviceProfiles(defaults: defaults)
+        equaliser = Equaliser()
         isEnabled = defaults?.object(forKey: "isEnabled") as? Bool ?? (defaults != nil)
-        devicePresets = defaults?.dictionary(forKey: "devicePresets") as? [String: String] ?? [:]
         presetNames = library.names
-        presetName = defaults?.string(forKey: "presetName").flatMap { presetNames.contains($0) ? $0 : nil }
-        savedPreset = presetName.flatMap { try? library.load($0).settings.preset }
 
         engine = Engine(deviceUID: deviceUID) { [weak self] in self?.statusChanged() }
-        equaliser.bypass = false
-        engine.configure(equaliser)
         engine.setEnabled(isEnabled)
         updateCurves()
     }
@@ -76,10 +73,24 @@ final class EqualiserStore {
         let old = status
         status = engine.status
         if status.sampleRate != old.sampleRate { updateCurves() }
-        if status.deviceUID != old.deviceUID, let device = status.deviceUID, let preset = devicePresets[device],
-           preset != presetName, presetNames.contains(preset) {
-            loadPreset(preset)
-        }
+        if let device = status.deviceUID, device != deviceUID { switchDevice(to: device) }
+    }
+
+    func switchDevice(to device: String) {
+        save()
+        let profile = profiles.profile(for: device)
+        let bypass = equaliser.bypass
+        deviceUID = device
+        selection = nil
+        channel = .left
+        presetName = profile.presetName.flatMap { presetNames.contains($0) ? $0 : nil }
+        savedPreset = presetName.flatMap { try? library.load($0).settings.preset }
+        var restored = profile.equaliser
+        if !profile.hasUnsavedChanges, let savedPreset { restored.apply(preset: savedPreset) }
+        restored.bypass = bypass
+        equaliser = restored
+        // Needed even if the settings are the same as the last device's.
+        engine.configure(equaliser, for: device)
     }
 
     var statusText: String {
@@ -178,7 +189,7 @@ final class EqualiserStore {
         equaliser.apply(preset: settings)
         savedPreset = name == nil ? nil : settings.preset
         presetName = name
-        defaults?.set(name, forKey: "presetName")
+        save()
     }
 
     func savePreset(as name: String) {
@@ -195,12 +206,10 @@ final class EqualiserStore {
         attempt("Could not delete “\(name)”") {
             try library.moveToBin(name)
             presetNames = library.names
-            devicePresets = devicePresets.filter { $0.value != name }
-            defaults?.set(devicePresets, forKey: "devicePresets")
+            profiles.forgetPreset(name)
             if presetName == name {
                 presetName = nil
                 savedPreset = nil
-                defaults?.removeObject(forKey: "presetName")
             }
         }
     }
@@ -226,16 +235,6 @@ final class EqualiserStore {
         attempt("Could not export the preset") { try Engine.exportPreset(equaliser).write(to: url, options: .atomic) }
     }
 
-    /// Whether the current preset loads by itself when the current device becomes the output.
-    var isDevicePreset: Bool {
-        get { status.deviceUID.map { devicePresets[$0] == presetName && presetName != nil } ?? false }
-        set {
-            guard let device = status.deviceUID else { return }
-            devicePresets[device] = newValue ? presetName : nil
-            defaults?.set(devicePresets, forKey: "devicePresets")
-        }
-    }
-
     private func attempt(_ title: String, _ action: () throws -> Void) {
         do { try action() } catch { message = Message(title: title, text: error.localizedDescription) }
     }
@@ -243,7 +242,7 @@ final class EqualiserStore {
     // MARK: Changes
 
     private func equaliserChanged() {
-        engine.configure(equaliser)
+        if let deviceUID { engine.configure(equaliser, for: deviceUID) }
         updateCurves()
         saving?.cancel()
         saving = Task { [weak self] in
@@ -253,7 +252,12 @@ final class EqualiserStore {
     }
 
     private func save() {
-        defaults?.set(try? JSONEncoder().encode(equaliser), forKey: "equaliser")
+        saving?.cancel()
+        guard let deviceUID else { return }
+        var saved = equaliser
+        saved.bypass = false
+        profiles[deviceUID] = DeviceProfile(
+            equaliser: saved, presetName: presetName, hasUnsavedChanges: hasUnsavedChanges)
     }
 
     private func updateCurves() {

@@ -52,8 +52,8 @@ final class Engine {
     func setEnabled(_ isEnabled: Bool) { TimbreEngineSetEnabled(engine, isEnabled) }
     func check() { TimbreEngineCheck(engine) }
 
-    func configure(_ equaliser: Equaliser) {
-        let isValid = TimbreEngineConfigure(engine, Self.json(equaliser))
+    func configure(_ equaliser: Equaliser, for deviceUID: String) {
+        let isValid = TimbreEngineConfigure(engine, deviceUID, Self.json(equaliser))
         assert(isValid, "The engine should understand its settings")
     }
 

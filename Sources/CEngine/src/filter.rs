@@ -66,6 +66,10 @@ pub fn decibels_to_gain(decibels: f64) -> f64 {
 /// Unused sections are left as the identity.
 pub fn design(band: &Band, sample_rate: f64) -> [Biquad; SECTIONS_PER_BAND] {
     let mut sections = [Biquad::IDENTITY; SECTIONS_PER_BAND];
+    // Flat bands must leave audio exactly as it was, without even rounding errors.
+    if band.kind.has_gain() && band.gain == 0.0 {
+        return sections;
+    }
     let frequency = band.frequency.clamp(1.0, sample_rate * MAX_FREQUENCY);
     let gain = decibels_to_gain(band.gain.clamp(-GAIN_LIMIT_DB, GAIN_LIMIT_DB));
     match (band.kind, band.mode) {

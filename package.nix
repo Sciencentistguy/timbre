@@ -23,6 +23,7 @@ swiftPackages.stdenv.mkDerivation {
       ./Package.swift
       ./Resources
       ./Sources
+      ./Tests
       ./scripts/make-icon.swift
     ];
   };

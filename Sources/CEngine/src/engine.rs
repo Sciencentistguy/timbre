@@ -53,7 +53,11 @@ pub struct Status {
 }
 
 pub enum Command {
-    Configure(Settings),
+    /// Applies the settings to one device only.
+    Configure {
+        device_uid: String,
+        settings: Settings,
+    },
     SetEnabled(bool),
     /// Something about the system may have changed.
     Check,
@@ -77,7 +81,7 @@ impl Engine {
         let controller = Controller {
             device_uid,
             enabled: false,
-            settings: Settings::default(),
+            configuration: None,
             meter: meter.clone(),
             status: status.clone(),
             on_change: Box::new(on_change),
@@ -138,7 +142,8 @@ struct Retry {
 struct Controller {
     device_uid: Option<String>,
     enabled: bool,
-    settings: Settings,
+    /// The settings, and the UID of the device that they are for.
+    configuration: Option<(String, Settings)>,
     meter: Arc<Meter>,
     status: Arc<Mutex<Status>>,
     on_change: Box<dyn Fn() + Send>,
@@ -169,7 +174,7 @@ impl Controller {
             // Apply everything that is waiting, as dragging a slider sends many settings.
             loop {
                 match next {
-                    Ok(Command::Configure(settings)) => self.configure(settings),
+                    Ok(Command::Configure { device_uid, settings }) => self.configure(device_uid, settings),
                     Ok(Command::SetEnabled(enabled)) => {
                         self.enabled = enabled;
                         self.retry = None;
@@ -185,11 +190,11 @@ impl Controller {
         }
     }
 
-    fn configure(&mut self, settings: Settings) {
-        self.settings = settings;
-        if let Some(active) = &mut self.session {
-            active.programs.write(Program::new(&self.settings, active.session.target.sample_rate));
+    fn configure(&mut self, device_uid: String, settings: Settings) {
+        if let Some(active) = self.session.as_mut().filter(|active| active.session.target.uid == device_uid) {
+            active.programs.write(Program::new(&settings, active.session.target.sample_rate));
         }
+        self.configuration = Some((device_uid, settings));
     }
 
     fn publish(&self, status: Status) {
@@ -235,8 +240,12 @@ impl Controller {
                 self.session = None;
             }
         }
-        if self.session.is_none() && is_used && self.retry.as_ref().is_none_or(|retry| Instant::now() >= retry.at) {
-            self.start(target);
+        let may_retry = self.retry.as_ref().is_none_or(|retry| Instant::now() >= retry.at);
+        // A new device must not play with the last one's settings. The app sends its own once it sees the new status.
+        let settings = self.configuration.as_ref().filter(|(uid, _)| *uid == target.uid).map(|(_, settings)| settings);
+        if let Some(settings) = settings.filter(|_| self.session.is_none() && is_used && may_retry) {
+            let program = Program::new(settings, target.sample_rate);
+            self.start(target, &program);
         }
 
         status.state = if self.session.is_some() {
@@ -250,8 +259,8 @@ impl Controller {
         status
     }
 
-    fn start(&mut self, target: Target) {
-        let (programs, output) = triple_buffer(&Program::new(&self.settings, target.sample_rate));
+    fn start(&mut self, target: Target, program: &Program) {
+        let (programs, output) = triple_buffer(program);
         match Session::start(target, output, self.meter.clone()) {
             Ok(session) => {
                 let now = Instant::now();

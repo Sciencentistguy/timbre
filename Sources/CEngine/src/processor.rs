@@ -210,9 +210,12 @@ mod tests {
     }
 
     #[test]
-    fn flat_settings_leave_audio_untouched_after_the_fade() {
+    fn flat_bands_leave_audio_untouched_after_the_fade() {
         let input = sine(440.0, 9_600);
-        let output = run(&mut processor(&Settings::default(), 2).1, &input, 512);
+        let settings = Settings { prevents_clipping: true, ..settings(0.0) };
+        let flat =
+            Settings { left: settings.left.into_iter().filter(|band| band.kind.has_gain()).collect(), ..settings };
+        let output = run(&mut processor(&flat, 2).1, &input, 512);
         assert_eq!(input[4_800..], output[4_800..]);
     }
 

@@ -19,6 +19,7 @@ let package = Package(
             dependencies: ["CEngine"],
             linkerSettings: [.unsafeFlags(["-L\(Context.packageDirectory)/.build/cargo/\(rustTarget)/release"])]
         ),
+        .testTarget(name: "TimbreTests", dependencies: ["Timbre"]),
     ],
     swiftLanguageModes: [.v6]
 )
